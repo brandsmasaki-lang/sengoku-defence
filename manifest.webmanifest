@@ -1,0 +1,12 @@
+{
+  "id": "./",
+  "name": "戦国ディフェンス 〜関ヶ原の野〜",
+  "short_name": "戦国ディフェンス",
+  "lang": "ja",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#3b291b",
+  "theme_color": "#3b291b"
+}
