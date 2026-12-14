@@ -148,10 +148,10 @@ function nextOnMap(c,r,d,downhill){
   const v=d[nr][nc];if(v<bd){bd=v;best=[nc,nr];}}
  return best;
 }
-const waveBonus=w=>(5+w*2)/2;
-// 討伐報酬は波ごとに基本額の5%を加え、半両刻みに丸める。
-const defeatReward=(base,w)=>Math.round(base*(19+w)/10)/2;
-const skipBonus=t=>Math.floor(t)/2;
+const waveBonus=w=>Math.ceil((5+w*2)/2);
+// 従来の半両刻みの討伐報酬を、支払い時に1両単位へ切り上げる。
+const defeatReward=(base,w)=>Math.ceil(Math.round(base*(19+w)/10)/2);
+const skipBonus=t=>Math.ceil(Math.floor(t)/2);
 function toast(s){G.msg=s;G.msgT=1.8;}
 
 /* ---------- 波 ---------- */
