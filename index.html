@@ -169,10 +169,11 @@ function startWave(){
  G.waveActive=true;G.bonusGiven=false;
  if(G.wave%10===0)banner('大将 出陣!','第'+G.wave+'波','#ff8a6a');else banner('第'+G.wave+'波','敵襲!');
 }
+const physicalDamageScale=w=>.98**Math.floor(w/10);
 function spawn(type){
  const d=ET[type],row=entryRow(G.diff);
  const mul=G.D.hp*Math.pow(1.11,G.wave-1);
- G.enemies.push({type,hp:d.hp*mul,max:d.hp*mul,sp:d.sp*K,rew:defeatReward(d.rew,G.wave),life:d.life,sc:d.sc,rad:d.rad*K,arm:d.arm,
+ G.enemies.push({type,hp:d.hp*mul,max:d.hp*mul,sp:d.sp*K,rew:defeatReward(d.rew,G.wave),life:d.life,sc:d.sc,rad:d.rad*K,arm:d.arm*physicalDamageScale(G.wave),
   x:-24*K,y:FY+(row+.5)*CELL,cc:-1,cr:row,tc:0,tr:row,ox:rand(-7,7)*K,oy:rand(-9,9)*K,vx:0,vy:0,
   slowF:1,slowT:0,pDps:0,pT:0,bT:0,bDps:0,flash:0,ph:Math.random()*6,exit:false,dead:false,prog:9999,txt:0});
 }
@@ -188,7 +189,7 @@ function banner(t,sub,col){G.banner={t:0,text:t,sub:sub||'',col:col||'#ffe27a'};
 function damage(e,amt,kind){
  if(e.dead)return;
  if(kind==='p'){amt*=e.arm;
-  if(e.arm<1){if(e.txt<=0){e.txt=.5;fxText(e.x,e.y-e.rad-14,'硬い!','#d9dde2',13);}spark(e.x,e.y-4,'#cfd6dd',4,60);}
+  if(ET[e.type].arm<1){if(e.txt<=0){e.txt=.5;fxText(e.x,e.y-e.rad-14,'硬い!','#d9dde2',13);}spark(e.x,e.y-4,'#cfd6dd',4,60);}
   else spark(e.x,e.y-4,'#ffe9a0',2,50,.18);
  }else spark(e.x,e.y-4,'#fff6a0',3,60);
  if(amt>=9)fxText(e.x+rand(-8,8),e.y-e.rad-10,String(Math.round(amt)),kind==='x'?'#ffe66a':'#fff',amt>=50?17:12);
