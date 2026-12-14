@@ -49,9 +49,9 @@ const ET={
  boss :{name:'大将',  hp:2500,sp:36, rew:60,life:3,sc:500,rad:27,arm:.6},
 };
 const DIFF=[
- {name:'易しい',hp:.8,money:75,lives:25},
- {name:'普通',  hp:1,  money:50,lives:20},
- {name:'難しい',hp:1.3,money:40,lives:12},
+ {name:'易しい',hp:.8,lives:25},
+ {name:'普通',  hp:1,  lives:20},
+ {name:'難しい',hp:1.3,lives:12},
 ];
 function upCost(i,L){return Math.round(TD[i].cost*(L===0?0.8:1.6));}
 
@@ -122,7 +122,7 @@ let hi=0;try{hi=+localStorage.getItem('sengoku_hi')||0}catch(e){}
 function emptyBlk(){return Array.from({length:ROWS},()=>Array(COLS).fill(false));}
 function newGame(d){
  const D=DIFF[d];
- G={state:'play',diff:d,D,paused:false,speed:1,money:D.money,lives:D.lives,score:0,wave:0,
+ G={state:'play',diff:d,D,paused:false,speed:1,money:0,lives:D.lives,score:0,wave:0,
   towers:[],decals:[],shake:0,banner:null,redFlash:0,blocked:emptyBlk(),dist:null,enemies:[],proj:[],clouds:[],fx:[],queue:[],spawnT:0,spawnIv:.9,
   prep:true,waveActive:false,nextT:0,bonusGiven:true,sel:null,tool:null,mx:0,my:0,msg:'',msgT:0,time:0,over:false};
  G.dist=computeDist(G.blocked);
@@ -137,12 +137,18 @@ function computeDist(blk){
  return d;
 }
 function bestNext(c,r,allowSelf){
- let best=null,bd=allowSelf?G.dist[r][c]:Infinity;
+ const d=G.dist;
+ return nextOnMap(c,r,d,allowSelf);
+}
+function nextOnMap(c,r,d,downhill){
+ let best=null,bd=downhill?d[r][c]:Infinity;
  for(const [dc,dr] of DIRS){const nc=c+dc,nr=r+dr;
   if(nc<0||nr<0||nc>=COLS||nr>=ROWS||G.blocked[nr][nc])continue;
-  const v=G.dist[nr][nc];if(v<bd){bd=v;best=[nc,nr];}}
+  const v=d[nr][nc];if(v<bd){bd=v;best=[nc,nr];}}
  return best;
 }
+const waveBonus=w=>(5+w*2)/2;
+const skipBonus=t=>Math.floor(t)/2;
 function toast(s){G.msg=s;G.msgT=1.8;}
 
 /* ---------- 波 ---------- */
@@ -388,7 +394,7 @@ function updEnemy(e,dt){
   e.x+=sp*dt;e.prog=-1000;
   if(e.x>W+30){e.dead=true;G.lives=Math.max(0,G.lives-e.life);G.redFlash=.7;shake(6);fxText(W-70,e.y-10,'命 -'+e.life,'#ff5a4a',22);ring(W-30,e.y,10,60,'rgba(255,80,60,A)',.5,4);}
  }else{
-  if(G.blocked[e.tr][e.tc])retarget(e);
+  if(G.dist[e.tr][e.tc]===Infinity)retarget(e);
   const tx=e.tc*CELL+CELL/2+e.ox,ty=FY+e.tr*CELL+CELL/2+e.oy;
   const dx=tx-e.x,dy=ty-e.y,d=Math.hypot(dx,dy),mv=sp*dt;
   if(d<=mv){
@@ -406,16 +412,15 @@ function step(dt){
  G.time+=dt;if(G.msgT>0)G.msgT-=dt;
  if(G.prep)return; // 開始ボタンを押すまで停止
  if(!G.waveActive){
-  G.nextT-=dt;
-  if(G.nextT<=0)startWave();
+  if(G.bonusGiven){G.nextT-=dt;if(G.nextT<=0)startWave();}
  }else{
   G.spawnT-=dt;
   if(G.queue.length&&G.spawnT<=0){spawn(G.queue.shift());G.spawnT=G.spawnIv;}
-  if(!G.queue.length){G.waveActive=false;G.nextT=9;}
+  if(!G.queue.length)G.waveActive=false;
  }
  if(!G.waveActive&&!G.queue.length&&!G.enemies.length&&!G.bonusGiven){
   G.bonusGiven=true;
-  if(G.wave>0){const b=5+G.wave*2;G.money+=b;toast('恩賞 +'+b+'両');G.nextT=Math.min(G.nextT,6);}
+  if(G.wave>0){const b=waveBonus(G.wave);G.money+=b;toast('恩賞 +'+b+'両');G.nextT=6;}
  }
  for(const e of G.enemies)updEnemy(e,dt);
  G.enemies=G.enemies.filter(e=>!e.dead);
@@ -445,12 +450,20 @@ function tryBuild(c,r,i){
  if(G.money<td.cost){toast('資金(両)が足りません');return false;}
  let d=G.dist;
  if(!td.mine){
-  for(const e of G.enemies){if(Math.floor(e.x/CELL)===c&&Math.floor((e.y-FY)/CELL)===r){toast('敵がいる場所には置けません');return false;}}
   const blk=G.blocked.map(row=>row.slice());blk[r][c]=true;d=computeDist(blk);
   let ok=d[entryRow(G.diff)][0]!==Infinity;
-  for(const e of G.enemies){const ec=clamp(Math.floor(e.x/CELL),0,COLS-1),er=clamp(Math.floor((e.y-FY)/CELL),0,ROWS-1);if(d[er][ec]===Infinity)ok=false;}
+  const reroute=[];
+  for(const e of G.enemies){
+   if(e.dead||e.exit)continue;
+   const ec=clamp(Math.floor(e.x/CELL),0,COLS-1),er=clamp(Math.floor((e.y-FY)/CELL),0,ROWS-1);
+   if(blk[er][ec]){
+    const n=nextOnMap(ec,er,d,false);
+    if(n)reroute.push([e,n]);else ok=false;
+   }else if(d[er][ec]===Infinity)ok=false;
+  }
   if(!ok){toast('敵の通り道を塞ぐことはできません');return false;}
   G.blocked=blk;G.dist=d;
+  for(const [e,n] of reroute){e.tc=n[0];e.tr=n[1];}
  }
  G.money-=td.cost;
  const x=c*CELL+CELL/2,y=FY+r*CELL+CELL/2;
@@ -722,10 +735,10 @@ function drawHUD(){
  // 波表示
  let wt;
  if(G.paused)wt='一時停止中';
- else if(G.prep)wt='準備中 … 櫓を置いて「開始」を押そう';
+ else if(G.prep)wt='持ち金0両。「開始」を押そう';
   else if(!G.waveActive)wt='第'+G.wave+'波 敵影なし…次の波まで '+Math.ceil(G.nextT);
  else wt='第 '+G.wave+' 波';
- if(!G.prep&&G.wave>0&&!G.waveActive&&G.enemies.length)wt='第'+G.wave+'波 次の波まで '+Math.ceil(G.nextT);
+ if(!G.prep&&!G.waveActive&&!G.bonusGiven&&G.enemies.length)wt='第'+G.wave+'波 敵が進軍中';
  txt(c,wt,W/2,FY+20,20,'#fff','center',{stroke:'rgba(0,0,0,.7)',sw:4});
  if(G.msgT>0){c.globalAlpha=clamp(G.msgT*2,0,1);txt(c,G.msg,W/2,FY+50,18,'#ffe27a','center',{stroke:'rgba(60,20,0,.85)',sw:4});c.globalAlpha=1;}
 if(G.banner){const b=G.banner,p=b.t/2.2;const a=p<.1?p/.1:p>.8?(1-p)/.2:1;const off=p<.12?(1-p/.12)*-300:0;
@@ -750,7 +763,7 @@ if(G.banner){const b=G.banner,p=b.t/2.2;const a=p<.1?p/.1:p>.8?(1-p)/.2:1;const 
  }else{
   button(c,BTN.skip,'',null,{dim:!canSkip});
   txt(c,'次の波へ',147,562,14,'#fff4d6','center',{stroke:'rgba(0,0,0,.5)',sw:3});
-  txt(c,canSkip?'+'+Math.floor(G.nextT)+'両':'—',147,581,12,'#ffd84a','center',{weight:'normal'});
+  txt(c,canSkip?'+'+skipBonus(G.nextT)+'両':'—',147,581,12,'#ffd84a','center',{weight:'normal'});
  }
  // 情報パネル
  c.fillStyle='rgba(0,0,0,.35)';rr(c,188,540,306,56,8);c.fill();
@@ -767,7 +780,7 @@ if(G.banner){const b=G.banner,p=b.t/2.2;const a=p<.1?p/.1:p>.8?(1-p)/.2:1;const 
   txt(c,td.desc,196,570,12,'#fff','left',{weight:'normal'});
   txt(c,statLine(G.tool,0),196,586,11,'#e8dcc0','left',{weight:'normal'});
  }else{
-  txt(c,'下の櫓を選び、野原に置こう',196,556,14,'#fff4d6','left');
+  txt(c,G.wave===1&&canSkip&&G.money<5?'「次の波へ」で最初の櫓の資金を得よう':'下の櫓を選び、野原に置こう',196,556,14,'#fff4d6','left');
   txt(c,'敵の通り道は塞げません。置いた櫓をタップで強化(3段階)',196,577,11,'#d8c7a0','left',{weight:'normal'});
  }
  // ショップ
@@ -824,7 +837,7 @@ function click(p){
  if(p.y>=BY){
   if(inR(p,BTN.pause))G.paused=!G.paused;
   else if(inR(p,BTN.speed))G.speed=G.speed%3+1;
-  else if(inR(p,BTN.skip)){if(G.prep){G.prep=false;startWave();}else if(!G.waveActive&&G.nextT>0){G.money+=Math.floor(G.nextT);G.nextT=0;}}
+  else if(inR(p,BTN.skip)){if(G.prep){G.prep=false;startWave();}else if(!G.waveActive&&G.nextT>0){G.money+=skipBonus(G.nextT);G.nextT=0;}}
   else if(G.sel&&inR(p,BTN.up))upgrade(G.sel);
   else if(G.sel&&inR(p,BTN.sell))sell(G.sel);
   else for(let i=0;i<6;i++)if(inR(p,shopRect(i)))setTool(i);
