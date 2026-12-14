@@ -40,6 +40,8 @@ const TD=[
  {k:'火',name:'火炎放射',cost:120,col:'#c0502a',desc:'前方の扇形を焼き続ける。装甲にも効く',
   rng:[2.3,2.7,3.2],dps:[45,90,170],cone:[.3,.4,.52],cd:[1,1,1],flame:true},
 ];
+const UNLOCK_WAVE=[1,3,5,8,11,14];
+const unlocked=i=>G.wave>=UNLOCK_WAVE[i];
 const LVCOL=['#b08a5a','#d5dde5','#f5c830'];
 const ET={
  ashi :{name:'足軽',  hp:30,  sp:65, rew:2, life:1, sc:10, rad:10,arm:1},
@@ -447,6 +449,7 @@ function step(dt){
 function towerAt(c,r){return G.towers.find(t=>t.c===c&&t.r===r);}
 function tryBuild(c,r,i){
  const td=TD[i];
+ if(!unlocked(i)){toast(td.name+'は第'+UNLOCK_WAVE[i]+'波で解禁');return false;}
  if(c<1||c>COLS-2||r<0||r>=ROWS){toast('そこには置けません');return false;}
  if(towerAt(c,r)){return false;}
  if(G.money<td.cost){toast('資金(両)が足りません');return false;}
@@ -787,16 +790,16 @@ if(G.banner){const b=G.banner,p=b.t/2.2;const a=p<.1?p/.1:p>.8?(1-p)/.2:1;const 
  }
  // ショップ
  for(let i=0;i<6;i++){
-  const r=shopRect(i),td=TD[i],afford=G.money>=td.cost;
+  const r=shopRect(i),td=TD[i],ready=unlocked(i),afford=ready&&G.money>=td.cost;
   button(c,r,'',null,{sel:G.tool===i,dim:!afford&&G.tool!==i});
   c.save();c.globalAlpha=afford||G.tool===i?1:.55;
   c.imageSmoothingEnabled=false;c.drawImage(sprite('w'+i+'-0-0-0',a=>weapon(a,i,0,0,false)),r.x+18,r.y-3,44,39);
   txt(c,td.name,r.x+r.w/2,r.y+38,12,'#fff4d6','center');
-  txt(c,td.cost+'両',r.x+r.w/2,r.y+50,12,afford?'#ffd84a':'#c08a6a','center');
+  txt(c,ready?td.cost+'両':'第'+UNLOCK_WAVE[i]+'波で解禁',r.x+r.w/2,r.y+50,ready?12:10,afford?'#ffd84a':'#efe1bf','center');
   c.restore();
   txt(c,String(i+1),r.x+8,r.y+8,9,'#bba878','center',{weight:'normal'});
  }
- if(G.prep&&!G.paused){c.fillStyle='rgba(0,0,0,.18)';rr(c,W/2-250,FY+462,500,34,8);c.fill();txt(c,'準備中:時間は止まっています。置き終えたら左下の「開始!」',W/2,FY+479,16,'#fff','center',{stroke:'#000',sw:3});}
+ if(G.prep&&!G.paused){c.fillStyle='rgba(0,0,0,.18)';rr(c,W/2-250,FY+462,500,34,8);c.fill();txt(c,'武器は波が進むと解禁。左下の「開始!」で第1波へ',W/2,FY+479,16,'#fff','center',{stroke:'#000',sw:3});}
  if(G.paused){c.fillStyle='rgba(0,0,0,.35)';c.fillRect(0,FY,W,500);txt(c,'一時停止',W/2,FY+240,54,'#fff','center',{stroke:'#000',sw:6,font:SERIF});txt(c,'▶ボタンで再開',W/2,FY+290,18,'#ffe27a','center',{stroke:'#000',sw:4});}
 }
 function drawTitle(){
@@ -824,7 +827,10 @@ function drawOver(){
 
 /* ---------- 入力 ---------- */
 function pt(ev){const r=cv.getBoundingClientRect();return {x:(ev.clientX-r.left)/r.width*W,y:(ev.clientY-r.top)/r.height*H};}
-function setTool(i){G.tool=G.tool===i?null:i;G.sel=null;}
+function setTool(i){
+ if(!unlocked(i)){toast(TD[i].name+'は第'+UNLOCK_WAVE[i]+'波で解禁');return;}
+ G.tool=G.tool===i?null:i;G.sel=null;
+}
 function click(p){
  if(!G||G.state==='title'){
   TITLE.d.forEach((r,i)=>{if(inR(p,r))diffSel=i;});
