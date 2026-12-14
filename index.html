@@ -17,7 +17,7 @@ html,body{margin:0;width:100%;height:100%;overscroll-behavior:none;background:#3
  --sb:env(safe-area-inset-bottom,0px);--sl:env(safe-area-inset-left,0px);
  --field-top:6%;--field-bottom:89.33%;
  background:linear-gradient(to bottom,#3b291b 0 var(--field-top),#75665b var(--field-top) var(--field-bottom),#3b291b var(--field-bottom) 100%);
- touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+ -webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
 #screen::before{content:"";position:absolute;inset:var(--field-top) 0 calc(100% - var(--field-bottom));pointer-events:none;
  background:
  repeating-linear-gradient(to bottom,transparent 0 8px,#4d453f 8px 9px,transparent 9px 17px,#4d453f 17px 18px),
@@ -26,15 +26,37 @@ html,body{margin:0;width:100%;height:100%;overscroll-behavior:none;background:#3
 #screen:fullscreen{width:100%;height:100%}
 #c{image-rendering:pixelated;position:absolute;left:var(--sl);top:var(--st);
  width:calc(100% - var(--sl) - var(--sr));height:calc(100% - var(--st) - var(--sb));
- display:block;cursor:pointer}
+ display:block;cursor:pointer;touch-action:none}
 #rotate{display:none;position:absolute;inset:var(--st) var(--sr) var(--sb) var(--sl);
  align-items:center;justify-content:center;gap:.55em;flex-direction:column;
  padding:24px;text-align:center;color:#fff4d6;font:16px system-ui,sans-serif;background:#3b291b}
 #rotate strong{font-size:clamp(18px,5vw,26px)}
-#full{position:absolute;top:calc(var(--st) + 8px);right:calc(var(--sr) + 10px);
+#full,#rank-open{position:absolute;top:calc(var(--st) + 8px);
  min-height:40px;padding:6px 10px;border:1px solid #dbb65b;border-radius:7px;
  color:#fff4d6;background:#53371e;font:bold 13px system-ui,sans-serif;cursor:pointer}
-@media(orientation:portrait){#c,#full{visibility:hidden}#rotate{display:flex}}
+#full{right:calc(var(--sr) + 10px)}
+#rank-open{left:calc(var(--sl) + 10px)}
+#rank-layer{position:absolute;z-index:2;inset:var(--st) var(--sr) var(--sb) var(--sl);padding:8px;
+ display:grid;place-items:center;background:#21190ce8;color:#fff4d6;font:14px system-ui,sans-serif}
+#rank-panel{width:min(100%,660px);max-height:100%;overflow:auto;overscroll-behavior:contain;touch-action:pan-y;
+ box-sizing:border-box;padding:10px 14px;background:#3b291b;border:1px solid #d4a62a;border-radius:12px}
+.rank-row,.rank-actions{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+.rank-row h2{margin:0 auto 0 0;font-size:clamp(17px,3vw,24px)}
+#rank-panel button{font:700 13px system-ui,sans-serif;min-height:34px;color:#fff4d6;background:#54391f;
+ border:1px solid #c39342;border-radius:6px;padding:4px 9px;cursor:pointer}
+#rank-panel button[aria-pressed="true"]{background:#8a5124;border-color:#ffe27a}
+#rank-panel button:disabled{opacity:.55;cursor:default}
+#rank-tabs{margin:6px 0}
+#rank-list{list-style:none;columns:2;column-gap:10px;margin:0 0 7px;padding:0}
+#rank-list li{break-inside:avoid;display:grid;grid-template-columns:3.1em minmax(0,1fr) 4.4em;gap:3px;
+ align-items:center;padding:3px 6px;margin-bottom:2px;border-radius:4px;background:#251a11;font-variant-numeric:tabular-nums}
+#rank-list li span{overflow-wrap:anywhere}#rank-list li strong{color:#ffe27a;overflow-wrap:anywhere}
+#rank-list li small{text-align:right;color:#e6cdad}
+#rank-current,#rank-note{margin:5px 0;color:#e8dcc0;font-size:12px}
+#rank-copy-field{margin:4px 0;width:100%;min-height:68px;box-sizing:border-box;color:#20160d;
+ background:#fff4d6;user-select:text;-webkit-user-select:text}
+@media(max-width:480px){#rank-list{columns:1}}
+@media(orientation:portrait){#c,#full,#rank-open,#rank-layer{visibility:hidden}#rotate{display:flex}}
 </style>
 </head>
 <body>
@@ -42,6 +64,19 @@ html,body{margin:0;width:100%;height:100%;overscroll-behavior:none;background:#3
  <canvas id="c" aria-label="戦国ディフェンスのゲーム盤"></canvas>
  <div id="rotate" role="status"><strong>端末を横向きにしてください</strong><span>横画面にするとプレイできます</span></div>
  <button id="full" type="button" hidden>全画面</button>
+ <button id="rank-open" type="button" aria-haspopup="dialog">ランキング</button>
+ <div id="rank-layer" role="dialog" aria-modal="true" aria-labelledby="rank-title" hidden>
+  <section id="rank-panel">
+   <header class="rank-row"><h2 id="rank-title">スコアランキング</h2><button id="rank-close" type="button">閉じる</button></header>
+   <div class="rank-row" id="rank-tabs" role="group" aria-label="難易度">
+    <button type="button" data-d="0">やさしい</button><button type="button" data-d="1">普通</button><button type="button" data-d="2">難しい</button>
+   </div>
+   <p id="rank-current" hidden></p><ol id="rank-list"></ol>
+   <div class="rank-actions"><button id="rank-image" type="button">画像で共有</button><button id="rank-copy" type="button">LINE用にコピー</button></div>
+   <textarea id="rank-copy-field" aria-label="共有用テキスト" readonly hidden></textarea>
+   <p id="rank-note" role="status">このブラウザでの記録です。</p>
+  </section>
+ </div>
 </main>
 <script>
 'use strict';
@@ -50,7 +85,7 @@ const K=CELL/50; // 絵・速さの倍率(旧マス50px基準)
 const FONT="'Hiragino Sans','Hiragino Kaku Gothic ProN','Yu Gothic','Noto Sans JP','Noto Sans CJK JP',Meiryo,sans-serif";
 const SERIF="'Hiragino Mincho ProN','Yu Mincho','Noto Serif JP','Noto Serif CJK JP',serif";
 const cv=document.getElementById('c'),ctx=cv.getContext('2d');
-const stage=document.getElementById('screen'),fullButton=document.getElementById('full');
+const stage=document.getElementById('screen'),fullButton=document.getElementById('full'),rankButton=document.getElementById('rank-open');
 const portraitQuery=matchMedia('(orientation: portrait)');
 let RX=1,RY=1,shapeX=1,shapeY=1,bg=null;
 const DIRS=[[1,0],[0,-1],[0,1],[-1,0]];
@@ -159,6 +194,7 @@ const requestFull=stage.requestFullscreen||stage.webkitRequestFullscreen;
 function refreshFullButton(){
  fullButton.hidden=!(requestFull&&(document.fullscreenEnabled||document.webkitFullscreenEnabled))
   ||!!(document.fullscreenElement||document.webkitFullscreenElement)||!!(G&&G.state!=='title');
+ rankButton.hidden=!!(G&&G.state==='play');
 }
 fullButton.addEventListener('click',async()=>{
  try{await requestFull.call(stage);}catch{fullButton.textContent='ブラウザが全画面表示を許可していません';return;}
@@ -170,8 +206,32 @@ for(const event of ['fullscreenchange','webkitfullscreenchange'])document.addEve
 
 /* ---------- ゲーム状態 ---------- */
 const START_MONEY=10;
-let G=null;let diffSel=1;
-let hi=0;try{hi=+localStorage.getItem('sengoku_hi')||0}catch(e){}
+const DIFF_KEYS=['easy','normal','hard'];
+const DIFF_LABELS=['やさしい','普通','難しい'];
+const RANK_KEY='sengoku_rank_v1';
+const query=new URLSearchParams(location.search);
+const preset=DIFF_KEYS.indexOf(query.get('d'));
+const rawTarget=query.get('target');
+const challenge=preset>=0&&/^\d{1,12}$/.test(rawTarget||'')?{d:preset,score:Number(rawTarget)}:null;
+const scoreFormat=new Intl.NumberFormat('ja-JP');
+const scoreText=n=>scoreFormat.format(n);
+let G=null;let diffSel=preset>=0?preset:1;
+function rankSlice(entries){
+ return (Array.isArray(entries)?entries:[]).filter(e=>e&&Number.isSafeInteger(e.score)&&e.score>=0
+  &&Number.isSafeInteger(e.wave)&&e.wave>=1).map(e=>({score:e.score,wave:e.wave}))
+  .sort((a,b)=>b.score-a.score||b.wave-a.wave).slice(0,10);
+}
+let ranks=[[],[],[]],rankPersist=true;
+try{const saved=JSON.parse(localStorage.getItem(RANK_KEY)||'[]');if(Array.isArray(saved))ranks=ranks.map((_,i)=>rankSlice(saved[i]));}catch{rankPersist=false;}
+function bestScore(d){return ranks[d][0]?.score||0;}
+function saveRun(game){
+ if(game.rankSaved||game.wave<1)return;
+ game.rankSaved=true;const table=ranks[game.diff];const entry={score:game.score,wave:game.wave};
+ const at=table.findIndex(e=>entry.score>e.score||(entry.score===e.score&&entry.wave>e.wave));
+ const i=at<0?table.length:at;
+ if(i<10){game.rankPlace=i+1;table.splice(i,0,entry);table.length=Math.min(table.length,10);}
+ try{localStorage.setItem(RANK_KEY,JSON.stringify(ranks));rankPersist=true;}catch{rankPersist=false;}
+}
 function emptyBlk(){return Array.from({length:ROWS},()=>Array(COLS).fill(false));}
 function newGame(d){
  const D=DIFF[d];
@@ -494,7 +554,7 @@ function step(dt){
  G.fx=G.fx.filter(f=>f.t<f.life);
  if(G.lives<=0){
   G.state='over';
-  if(G.score>hi){hi=G.score;try{localStorage.setItem('sengoku_hi',String(hi))}catch(e){}}
+  saveRun(G);refreshFullButton();
  }
 }
 
@@ -788,7 +848,7 @@ function drawHUD(){
  txt(c,String(G.score),W/2,19,22,'#fff','center',{stroke:'rgba(0,0,0,.6)',sw:3});
  txt(c,'♥',W-26,19,26,'#e8333a','center',{stroke:'rgba(80,0,0,.7)',sw:3});
  txt(c,String(G.lives),W-48,19,22,'#fff','right',{stroke:'rgba(0,0,0,.6)',sw:3});
- txt(c,'最高 '+hi,W-120,19,13,'#d8c7a0','right',{weight:'normal'});
+ txt(c,'最高 '+scoreText(bestScore(G.diff)),W-120,19,13,'#d8c7a0','right',{weight:'normal'});
  // 波表示
  let wt;
  if(G.paused)wt='一時停止中';
@@ -864,7 +924,7 @@ function drawTitle(){
  txt(c,'難易度',W/2,310,15,'#d8c7a0','center',{weight:'normal'});
  TITLE.d.forEach((r,i)=>button(c,r,DIFF[i].name,i===diffSel?'#8a5a1a':'#4a3320',{sel:i===diffSel,size:20}));
  button(c,TITLE.start,'出　陣','#8a2a1e',{size:32,hi:'#c84a30'});
- txt(c,'最高得点 '+hi,W/2,520,18,'#ffe27a','center',{stroke:'#000',sw:3});
+ txt(c,challenge&&challenge.d===diffSel?'友達の記録 '+scoreText(challenge.score)+'点　／　自己ベスト '+scoreText(bestScore(diffSel))+'点':'最高得点 '+scoreText(bestScore(diffSel))+'点',W/2,520,18,'#ffe27a','center',{stroke:'#000',sw:3});
  txt(c,'操作: タップで選択・設置 / キー 1〜6 櫓選択, Space 停止, F 速度, U 強化, S 売却',W/2,560,13,'#bba878','center',{weight:'normal'});
 }
 function drawOver(){
@@ -872,7 +932,8 @@ function drawOver(){
  txt(c,'城、陥落…',W/2,170,72,'#ff6a5a','center',{stroke:'#300',sw:9,font:SERIF});
  txt(c,'第 '+G.wave+' 波まで持ちこたえた',W/2,255,26,'#fff','center',{stroke:'#000',sw:4});
  txt(c,'得点 '+G.score,W/2,310,34,'#ffe27a','center',{stroke:'#000',sw:5});
- txt(c,G.score>=hi&&G.score>0?'最高得点を更新!':'最高 '+hi,W/2,355,18,'#d8c7a0','center',{stroke:'#000',sw:3});
+ const result=challenge&&challenge.d===G.diff?(G.score>challenge.score?'友達の記録を更新！':G.score===challenge.score?'友達と同点！':'目標まであと '+scoreText(challenge.score-G.score)+'点'):(G.rankPlace?'今回の順位：'+G.rankPlace+'位':'自己ベスト '+scoreText(bestScore(G.diff))+'点');
+ txt(c,result,W/2,355,18,'#d8c7a0','center',{stroke:'#000',sw:3});
  button(c,OVER.again,'もう一度','#8a2a1e',{size:26,hi:'#c84a30'});
  button(c,{x:380,y:480,w:240,h:50},'タイトルへ','#4a3320',{size:18});
 }
@@ -885,14 +946,14 @@ function setTool(i){
  G.tool=i;G.sel=null;
 }
 function click(p){
- if(portraitQuery.matches)return;
+ if(portraitQuery.matches||!rankLayer.hidden)return;
  if(!G||G.state==='title'){
   TITLE.d.forEach((r,i)=>{if(inR(p,r))diffSel=i;});
   if(inR(p,TITLE.start)){newGame(diffSel);refreshFullButton();}
   return;
  }
  if(G.state==='over'){
-  if(inR(p,OVER.again))newGame(G.diff);
+  if(inR(p,OVER.again)){newGame(G.diff);refreshFullButton();}
   else if(inR(p,{x:380,y:480,w:240,h:50})){G=null;refreshFullButton();}
   return;
  }
@@ -926,6 +987,7 @@ cv.addEventListener('pointercancel',()=>{if(G)G.drag=false;});
 cv.addEventListener('pointermove',ev=>{if(!G)return;const p=pt(ev);G.mx=p.x;G.my=p.y;});
 cv.addEventListener('contextmenu',ev=>{ev.preventDefault();if(G){G.tool=null;G.sel=null;}});
 addEventListener('keydown',ev=>{
+ if(!rankLayer.hidden){if(ev.key==='Escape')closeRanks();return;}
  if(portraitQuery.matches||!G||G.state!=='play')return;
  const k=ev.key;
  if(k>='1'&&k<='6')setTool(+k-1);
@@ -935,11 +997,103 @@ addEventListener('keydown',ev=>{
  else if((k==='u'||k==='U')&&G.sel)upgrade(G.sel);
  else if((k==='s'||k==='S'||k==='Delete'||k==='Backspace')&&G.sel)sell(G.sel);
 });
-document.addEventListener('touchmove',e=>e.preventDefault(),{passive:false});
-document.addEventListener('gesturestart',e=>e.preventDefault());
-document.addEventListener('wheel',e=>e.preventDefault(),{passive:false});
+cv.addEventListener('touchmove',e=>e.preventDefault(),{passive:false});
+cv.addEventListener('gesturestart',e=>e.preventDefault());
+cv.addEventListener('wheel',e=>e.preventDefault(),{passive:false});
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&G&&G.state==='play')G.paused=true;});
 
+/* ---------- ランキングと共有 ---------- */
+const rankLayer=document.getElementById('rank-layer'),rankList=document.getElementById('rank-list'),
+ rankClose=document.getElementById('rank-close'),rankTabs=[...document.querySelectorAll('#rank-tabs button')],
+ rankCurrent=document.getElementById('rank-current'),rankNote=document.getElementById('rank-note'),
+ copyField=document.getElementById('rank-copy-field'),rankCopy=document.getElementById('rank-copy'),
+ rankImage=document.getElementById('rank-image');
+let rankDiff=1;
+function latestRankRun(d){return G?.state==='over'&&G.diff===d&&G.rankSaved?G:null;}
+function renderRanks(){
+ rankTabs.forEach((t,i)=>t.setAttribute('aria-pressed',String(i===rankDiff)));
+ const me=latestRankRun(rankDiff);
+ rankCurrent.hidden=!me;
+ rankCurrent.textContent=me?'今回：'+scoreText(me.score)+'点 ／ 第'+me.wave+'波'+(me.rankPlace?' ／ '+me.rankPlace+'位':''):'';
+ rankList.replaceChildren();
+ for(let i=0;i<10;i++){
+  const e=ranks[rankDiff][i],li=document.createElement('li');
+  for(const [tag,t] of [['span',(i+1)+'位'],['strong',e?scoreText(e.score)+'点':'—'],['small',e?'第'+e.wave+'波':'']]){
+   const node=document.createElement(tag);node.textContent=t;li.append(node);
+  }
+  rankList.append(li);
+ }
+ rankCopy.disabled=rankImage.disabled=!ranks[rankDiff].length&&!me;
+ copyField.hidden=true;
+ rankNote.textContent=rankPersist?'このブラウザでの記録です。':'このブラウザでは記録を保存できません。';
+}
+function closeRanks(){
+ rankLayer.hidden=true;
+ cv.removeAttribute('aria-hidden');fullButton.removeAttribute('inert');rankButton.removeAttribute('inert');
+ rankButton.focus();
+}
+rankButton.addEventListener('click',()=>{
+ rankDiff=G?.state==='over'?G.diff:diffSel;renderRanks();rankLayer.hidden=false;
+ cv.setAttribute('aria-hidden','true');fullButton.setAttribute('inert','');rankButton.setAttribute('inert','');
+ rankClose.focus();
+});
+rankClose.addEventListener('click',closeRanks);
+rankLayer.addEventListener('click',e=>{if(e.target===rankLayer)closeRanks();});
+rankTabs.forEach((t,i)=>t.addEventListener('click',()=>{rankDiff=i;renderRanks();}));
+function rankShareInfo(d){
+ const selected=latestRankRun(d)||ranks[d][0];
+ const url=new URL(location.protocol==='https:'?location.href:'https://brandsmasaki-lang.github.io/sengoku-defence/');
+ url.search='';url.hash='';url.searchParams.set('d',DIFF_KEYS[d]);url.searchParams.set('target',String(selected.score));
+ const title='戦国ディフェンス｜'+DIFF_LABELS[d];
+ return {selected,url:url.href,title,text:[title,'挑戦スコア：'+scoreText(selected.score)+'点 ／ 第'+selected.wave+'波',
+  '',...ranks[d].map((e,i)=>(i+1)+'位　'+scoreText(e.score)+'点（第'+e.wave+'波）'),'','この記録に挑戦：',url.href].join('\n')};
+}
+rankCopy.addEventListener('click',async()=>{
+ const info=rankShareInfo(rankDiff);
+ try{
+  await navigator.clipboard.writeText(info.text);
+  rankNote.textContent='コピーしました。LINEに貼り付けられます。';
+ }catch{
+  copyField.value=info.text;copyField.hidden=false;copyField.focus();copyField.select();
+  rankNote.textContent='表示した文章をコピーしてLINEに貼り付けてください。';
+ }
+});
+function rankPng(d,info){
+ const art=document.createElement('canvas');art.width=864;art.height=1080;
+ const c=art.getContext('2d');
+ c.fillStyle='#271a11';c.fillRect(0,0,864,1080);
+ c.strokeStyle='#b78539';c.lineWidth=4;c.strokeRect(28,28,808,1024);
+ const line=(v,x,y,px,col,align='left')=>{
+  c.fillStyle=col;c.textAlign=align;c.textBaseline='middle';c.font='bold '+px+'px '+FONT;c.fillText(v,x,y,740);
+ };
+ line('戦国ディフェンス',432,99,56,'#ffe27a','center');
+ line(DIFF_LABELS[d]+'　スコアランキング',432,164,36,'#fff4d6','center');
+ line('挑戦スコア：'+scoreText(info.selected.score)+'点 ／ 第'+info.selected.wave+'波',432,226,38,'#ffe27a','center');
+ for(let i=0;i<10;i++){
+  const y=304+i*68,e=ranks[d][i];
+  c.fillStyle=i%2?'#312117':'#3c2819';c.fillRect(60,y-28,744,54);
+  line((i+1)+'位',82,y,28,'#f2d29a');
+  line(e?scoreText(e.score)+'点':'—',460,y,36,'#fff7dd','right');
+  if(e)line('第'+e.wave+'波',779,y,28,'#e8d0a6','right');
+ }
+ line('友達と遊ぶには、LINE用テキストのリンクから',432,1008,22,'#e8d0a6','center');
+ return art.toDataURL('image/png');
+}
+rankImage.addEventListener('click',async()=>{
+ const info=rankShareInfo(rankDiff);
+ const data=rankPng(rankDiff,info),name='sengoku-ranking-'+DIFF_KEYS[rankDiff]+'.png';
+ try{
+  const bytes=Uint8Array.from(atob(data.split(',')[1]),ch=>ch.charCodeAt(0));
+  const file=new File([bytes],name,{type:'image/png'});
+  if(navigator.canShare?.({files:[file]})){
+   await navigator.share({files:[file],title:info.title,text:info.text});
+   rankNote.textContent='共有画面にランキングを渡しました。';return;
+  }
+ }catch(e){if(e?.name==='AbortError')return;}
+ const a=document.createElement('a');
+ a.href=data;a.download=name;document.body.append(a);a.click();a.remove();
+ rankNote.textContent='画像を保存して、LINEで添付できます。';
+});
 /* ---------- ループ ---------- */
 let last=performance.now();
 function loop(now){
