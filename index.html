@@ -210,7 +210,7 @@ const START_MONEY=10;
 const DIFF_KEYS=['easy','normal','hard'];
 const DIFF_LABELS=['やさしい','普通','難しい'];
 const RANK_KEY='sengoku_rank_v1';
-const RULES_VERSION='air2';
+const RULES_VERSION='air3';
 const query=new URLSearchParams(location.search);
 const preset=DIFF_KEYS.indexOf(query.get('d'));
 const rawTarget=query.get('target');
@@ -263,8 +263,8 @@ function nextOnMap(c,r,d,downhill){
  return best;
 }
 const waveBonus=w=>Math.ceil((5+w*2)/2);
-// 従来の半両刻みの討伐報酬を、支払い時に1両単位へ切り上げる。
-const defeatReward=(base,w)=>Math.ceil(Math.round(base*(19+w)/10)/2);
+// 従来の討伐報酬を半分にし、端数は1両単位に切り上げる。
+const defeatReward=(base,w)=>Math.ceil(Math.ceil(Math.round(base*(19+w)/10)/2)/2);
 const skipBonus=t=>Math.ceil(Math.floor(t)/2);
 function toast(s){G.msg=s;G.msgT=1.8;}
 
