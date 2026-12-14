@@ -210,7 +210,7 @@ const START_MONEY=10;
 const DIFF_KEYS=['easy','normal','hard'];
 const DIFF_LABELS=['やさしい','普通','難しい'];
 const RANK_KEY='sengoku_rank_v1';
-const RULES_VERSION='air1';
+const RULES_VERSION='air2';
 const query=new URLSearchParams(location.search);
 const preset=DIFF_KEYS.indexOf(query.get('d'));
 const rawTarget=query.get('target');
@@ -623,15 +623,12 @@ function upgrade(t){
    ctx.beginPath();ctx.moveTo(px,py-4);ctx.lineTo(px+1.5,py-1.5);ctx.lineTo(px+4,py);ctx.lineTo(px+1.5,py+1.5);ctx.lineTo(px,py+4);ctx.lineTo(px-1.5,py+1.5);ctx.lineTo(px-4,py);ctx.lineTo(px-1.5,py-1.5);ctx.closePath();ctx.fill();}});}
  fxText(x,y-30,t.L===2?'最大強化!':'強化!','#ffe27a',t.L===2?18:15);shake(t.L===2?3:1.5);
 }
-const salePenalty=t=>Math.max(25,Math.round(t.inv*2));
 function sell(t){
  if(!G.towers.includes(t))return;
- const loss=Math.min(G.score,salePenalty(t));
- G.score-=loss;
  const v=Math.round(t.inv*.6);G.money+=v;G.towers=G.towers.filter(x=>x!==t);
  if(!TD[t.i].mine){G.blocked[t.r][t.c]=false;G.dist=computeDist(G.blocked);}
  if(G.sel===t)G.sel=null;fxText(t.x,t.y-14,'+'+v+'両','#ffd84a',15);
- toast('売却 +'+v+'両 ／ 得点 −'+loss+'点');
+ toast('売却 +'+v+'両');
  for(let k=0;k<4;k++)puff(t.x+rand(-12,12),t.y+rand(-6,10),6,'190,165,120',.5,10,.6);
 }
 
@@ -939,9 +936,7 @@ if(G.banner){const b=G.banner,p=b.t/2.2;const a=p<.1?p/.1:p>.8?(1-p)/.2:1;const 
   txt(c,t.L<2?upLine(t.i,t.L):statLine(t.i,t.L),196,584,11,t.L<2?'#b8f090':'#e8dcc0','left',{weight:'normal'});
   if(t.L<2){const uc=upCost(t.i,t.L);button(c,BTN.up,'強化 '+uc+'両','#2d5a2a',{size:14,dim:G.money<uc,hi:'#4f8a3a'});}
   else button(c,BTN.up,'最大強化','#444',{size:14,dim:true,hi:'#666'});
-  button(c,BTN.sell,'','#6a2a22',{hi:'#9a4a3a'});
-  txt(c,'売却 +'+Math.round(t.inv*.6)+'両',441,552,12,'#fff4d6','center');
-  txt(c,'得点 −'+Math.min(G.score,salePenalty(t)),441,565,10,'#ffc29d','center');
+  button(c,BTN.sell,'売却 +'+Math.round(t.inv*.6)+'両','#6a2a22',{size:12,hi:'#9a4a3a'});
  }else if(G.tool!==null){
   const td=TD[G.tool];
   txt(c,td.name+'  '+td.cost+'両',196,552,15,'#ffe27a','left');
