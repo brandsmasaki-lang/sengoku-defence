@@ -31,11 +31,12 @@ html,body{margin:0;width:100%;height:100%;overscroll-behavior:none;background:#3
  align-items:center;justify-content:center;gap:.55em;flex-direction:column;
  padding:24px;text-align:center;color:#fff4d6;font:16px system-ui,sans-serif;background:#3b291b}
 #rotate strong{font-size:clamp(18px,5vw,26px)}
-#full,#rank-open,#sound{position:absolute;top:calc(var(--st) + 8px);
+#full,#rank-open,#sound,#home{position:absolute;top:calc(var(--st) + 8px);
  min-height:40px;padding:6px 10px;border:1px solid #dbb65b;border-radius:7px;
  color:#fff4d6;background:#53371e;font:bold 13px system-ui,sans-serif;cursor:pointer}
 #full{right:calc(var(--sr) + 10px)}
 #sound{left:calc(var(--sl) + 108px)}
+#home{left:calc(var(--sl) + 170px)}
 #rank-open{left:calc(var(--sl) + 10px)}
 #rank-layer{position:absolute;z-index:2;inset:var(--st) var(--sr) var(--sb) var(--sl);padding:8px;
  display:grid;place-items:center;background:#21190ce8;color:#fff4d6;font:14px system-ui,sans-serif}
@@ -56,8 +57,16 @@ html,body{margin:0;width:100%;height:100%;overscroll-behavior:none;background:#3
 #rank-current,#rank-note{margin:5px 0;color:#e8dcc0;font-size:12px}
 #rank-copy-field{margin:4px 0;width:100%;min-height:68px;box-sizing:border-box;color:#20160d;
  background:#fff4d6;user-select:text;-webkit-user-select:text}
+#home-confirm{box-sizing:border-box;width:min(420px,calc(100% - 28px));max-height:calc(100dvh - 16px);margin:auto;
+ border:1px solid #dbb65b;border-radius:12px;padding:clamp(12px,4vh,24px);background:#3b291b;color:#fff4d6;font:16px system-ui,sans-serif}
+#home-confirm::backdrop{background:#160f0bd9}
+#home-confirm h2{font-size:clamp(18px,4vh,24px);margin:0 0 8px}
+#home-confirm p{margin:0 0 16px;line-height:1.45}
+#home-confirm-actions{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap}
+#home-confirm-actions button{cursor:pointer;border:1px solid #dbb65b;border-radius:8px;background:#50371f;color:#fff4d6;min-height:44px;padding:6px 14px;font:bold 15px system-ui,sans-serif}
+#home-confirm-actions #home-reset{background:#853b30}
 @media(max-width:480px){#rank-list{columns:1}}
-@media(orientation:portrait){#c,#full,#rank-open,#rank-layer,#sound{visibility:hidden}#rotate{display:flex}}
+@media(orientation:portrait){#c,#full,#rank-open,#rank-layer,#sound,#home{visibility:hidden}#rotate{display:flex}}
 </style>
 </head>
 <body>
@@ -65,6 +74,7 @@ html,body{margin:0;width:100%;height:100%;overscroll-behavior:none;background:#3
  <canvas id="c" aria-label="戦国ディフェンスのゲーム盤"></canvas>
  <div id="rotate" role="status"><strong>端末を横向きにしてください</strong><span>横画面にするとプレイできます</span></div>
  <button id="full" type="button" hidden>全画面</button>
+ <button id="home" type="button" hidden aria-haspopup="dialog">ホーム</button>
  <button id="sound" type="button" aria-pressed="true">音 ON</button>
  <button id="rank-open" type="button" aria-haspopup="dialog">ランキング</button>
  <div id="rank-layer" role="dialog" aria-modal="true" aria-labelledby="rank-title" hidden>
@@ -79,6 +89,14 @@ html,body{margin:0;width:100%;height:100%;overscroll-behavior:none;background:#3
    <p id="rank-note" role="status">このブラウザでの記録です。</p>
   </section>
  </div>
+ <dialog id="home-confirm" aria-labelledby="home-confirm-title" aria-describedby="home-confirm-note">
+  <h2 id="home-confirm-title">ゲームをリセットしますか？</h2>
+  <p id="home-confirm-note">プレイ中の進み具合は失われます。保存済みのランキングは残ります。</p>
+  <div id="home-confirm-actions">
+   <button id="home-cancel" type="button" autofocus>キャンセル</button>
+   <button id="home-reset" type="button">ホームに戻る</button>
+  </div>
+ </dialog>
 </main>
 <script>
 'use strict';
@@ -98,6 +116,7 @@ const entryRow=(difficulty)=>difficulty===0?0:3; // やさしいは左上、ほ�
 
 /* ---------- サウンド ---------- */
 const soundButton=document.getElementById('sound');
+const homeButton=document.getElementById('home'),homeDialog=document.getElementById('home-confirm');
 // Track entries are bundled only when their license permits public game distribution.
 const MUSIC_TRACKS={battle:'./assets/audio/battle.m4a',boss:'./assets/audio/boss.m4a'};
 const musicBuffers=Object.create(null),musicLoads=Object.create(null);
@@ -137,7 +156,7 @@ function se(key){
  o.connect(g);g.connect(soundBus);o.onended=()=>{o.disconnect();g.disconnect();};o.start(now);o.stop(now+len+.01);
 }
 function desiredMusic(){
- if(!soundEnabled||document.hidden||portraitQuery.matches||G?.state!=='play'||G.paused||G.prep||!rankLayer.hidden)return null;
+ if(!soundEnabled||document.hidden||portraitQuery.matches||G?.state!=='play'||G.paused||G.prep||homeDialog.open||!rankLayer.hidden)return null;
  return G.enemies.some(e=>!e.dead&&e.type==='boss')?'boss':'battle';
 }
 function loadMusic(key){
@@ -280,6 +299,7 @@ function refreshFullButton(){
  fullButton.hidden=!(requestFull&&(document.fullscreenEnabled||document.webkitFullscreenEnabled))
   ||!!(document.fullscreenElement||document.webkitFullscreenElement)||!!(G&&G.state!=='title');
  rankButton.hidden=!!(G&&G.state==='play');
+ homeButton.hidden=!G||G.state==='title';
 }
 fullButton.addEventListener('click',async()=>{
  try{await requestFull.call(stage);}catch{fullButton.textContent='ブラウザが全画面表示を許可していません';return;}
@@ -1077,8 +1097,27 @@ function setTool(i){
  if(G.money<TD[i].cost){toast('資金(両)が足りません');return;}
  G.tool=i;G.sel=null;
 }
+function showHome(){
+ G=null;refreshFullButton();syncMusic();musicOffsets.battle=musicOffsets.boss=0;rankButton.focus();
+}
+homeButton.addEventListener('click',()=>{
+ if(!G||homeDialog.open)return;
+ if(G.state!=='play'){showHome();return;}
+ G.drag=false;
+ homeDialog.showModal();syncMusic();
+});
+function cancelHome(){
+ if(!homeDialog.open)return;
+ homeDialog.close();homeButton.focus();unlockSound();syncMusic();
+}
+document.getElementById('home-cancel').addEventListener('click',cancelHome);
+document.getElementById('home-reset').addEventListener('click',()=>{
+ if(!homeDialog.open)return;
+ homeDialog.close();showHome();
+});
+homeDialog.addEventListener('cancel',ev=>{ev.preventDefault();cancelHome();});
 function click(p){
- if(portraitQuery.matches||!rankLayer.hidden)return;
+ if(portraitQuery.matches||!rankLayer.hidden||homeDialog.open)return;
  if(!G||G.state==='title'){
   TITLE.d.forEach((r,i)=>{if(inR(p,r))diffSel=i;});
   if(inR(p,TITLE.start)){newGame(diffSel);refreshFullButton();}
@@ -1086,7 +1125,7 @@ function click(p){
  }
  if(G.state==='over'){
   if(inR(p,OVER.again)){newGame(G.diff);refreshFullButton();}
-  else if(inR(p,{x:380,y:480,w:240,h:50})){G=null;refreshFullButton();}
+  else if(inR(p,{x:380,y:480,w:240,h:50}))showHome();
   return;
  }
  if(p.y>=BY){
@@ -1109,7 +1148,7 @@ function click(p){
  }
  G.sel=null;
 }
-cv.addEventListener('pointerdown',ev=>{if(portraitQuery.matches)return;unlockSound();ev.preventDefault();try{cv.setPointerCapture(ev.pointerId)}catch(e){}
+cv.addEventListener('pointerdown',ev=>{if(portraitQuery.matches||homeDialog.open)return;unlockSound();ev.preventDefault();try{cv.setPointerCapture(ev.pointerId)}catch(e){}
  const p=pt(ev);if(G){G.mx=p.x;G.my=p.y;}
  if(G&&G.state==='play'&&G.tool!==null&&p.y>=FY&&p.y<BY&&!towerAt(Math.floor(p.x/CELL),Math.floor((p.y-FY)/CELL))){G.drag=true;return;}
  click(p);syncMusic();});
@@ -1119,6 +1158,7 @@ cv.addEventListener('pointercancel',()=>{if(G)G.drag=false;});
 cv.addEventListener('pointermove',ev=>{if(!G)return;const p=pt(ev);G.mx=p.x;G.my=p.y;});
 cv.addEventListener('contextmenu',ev=>{ev.preventDefault();if(G){G.tool=null;G.sel=null;}});
 addEventListener('keydown',ev=>{
+ if(homeDialog.open)return;
  if(!rankLayer.hidden){if(ev.key==='Escape')closeRanks();return;}
  if(portraitQuery.matches||!G||G.state!=='play')return;
  unlockSound();const k=ev.key;
@@ -1162,12 +1202,12 @@ function renderRanks(){
 }
 function closeRanks(){
  rankLayer.hidden=true;
- cv.removeAttribute('aria-hidden');fullButton.removeAttribute('inert');rankButton.removeAttribute('inert');soundButton.removeAttribute('inert');
+ cv.removeAttribute('aria-hidden');fullButton.removeAttribute('inert');rankButton.removeAttribute('inert');soundButton.removeAttribute('inert');homeButton.removeAttribute('inert');
  rankButton.focus();
 }
 rankButton.addEventListener('click',()=>{
  rankDiff=G?.state==='over'?G.diff:diffSel;renderRanks();rankLayer.hidden=false;
- cv.setAttribute('aria-hidden','true');fullButton.setAttribute('inert','');rankButton.setAttribute('inert','');soundButton.setAttribute('inert','');syncMusic();
+ cv.setAttribute('aria-hidden','true');fullButton.setAttribute('inert','');rankButton.setAttribute('inert','');soundButton.setAttribute('inert','');homeButton.setAttribute('inert','');syncMusic();
  rankClose.focus();
 });
 rankClose.addEventListener('click',closeRanks);
@@ -1232,7 +1272,7 @@ rankImage.addEventListener('click',async()=>{
 let last=performance.now();
 function loop(now){
  let dt=Math.min(.1,(now-last)/1000);last=now;
- if(!portraitQuery.matches&&G&&G.state==='play'&&!G.paused){
+ if(!portraitQuery.matches&&G&&G.state==='play'&&!G.paused&&!homeDialog.open){
   let rem=dt*G.speed;
   while(rem>0&&G.state==='play'){const s=Math.min(rem,1/60);step(s);rem-=s;}
  }
