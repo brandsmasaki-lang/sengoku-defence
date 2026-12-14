@@ -117,12 +117,13 @@ function resize(){
 addEventListener('resize',resize);
 
 /* ---------- ゲーム状態 ---------- */
+const START_MONEY=10;
 let G=null;let diffSel=1;
 let hi=0;try{hi=+localStorage.getItem('sengoku_hi')||0}catch(e){}
 function emptyBlk(){return Array.from({length:ROWS},()=>Array(COLS).fill(false));}
 function newGame(d){
  const D=DIFF[d];
- G={state:'play',diff:d,D,paused:false,speed:1,money:0,lives:D.lives,score:0,wave:0,
+ G={state:'play',diff:d,D,paused:false,speed:1,money:START_MONEY,lives:D.lives,score:0,wave:0,
   towers:[],decals:[],shake:0,banner:null,redFlash:0,blocked:emptyBlk(),dist:null,enemies:[],proj:[],clouds:[],fx:[],queue:[],spawnT:0,spawnIv:.9,
   prep:true,waveActive:false,nextT:0,bonusGiven:true,sel:null,tool:null,mx:0,my:0,msg:'',msgT:0,time:0,over:false};
  G.dist=computeDist(G.blocked);
@@ -738,7 +739,7 @@ function drawHUD(){
  // 波表示
  let wt;
  if(G.paused)wt='一時停止中';
- else if(G.prep)wt='持ち金0両。「開始」を押そう';
+ else if(G.prep)wt='準備中 … 櫓を置いて「開始」を押そう';
   else if(!G.waveActive)wt='第'+G.wave+'波 敵影なし…次の波まで '+Math.ceil(G.nextT);
  else wt='第 '+G.wave+' 波';
  if(!G.prep&&!G.waveActive&&!G.bonusGiven&&G.enemies.length)wt='第'+G.wave+'波 敵が進軍中';
@@ -797,7 +798,7 @@ if(G.banner){const b=G.banner,p=b.t/2.2;const a=p<.1?p/.1:p>.8?(1-p)/.2:1;const 
   c.restore();
   txt(c,String(i+1),r.x+8,r.y+8,9,'#bba878','center',{weight:'normal'});
  }
- if(G.prep&&!G.paused){c.fillStyle='rgba(0,0,0,.18)';rr(c,W/2-250,FY+462,500,34,8);c.fill();txt(c,'持ち金0両。左下の「開始!」を押して、恩賞で櫓を建てよう',W/2,FY+479,16,'#fff','center',{stroke:'#000',sw:3});}
+ if(G.prep&&!G.paused){c.fillStyle='rgba(0,0,0,.18)';rr(c,W/2-250,FY+462,500,34,8);c.fill();txt(c,'持ち金'+START_MONEY+'両。櫓を置いたら左下の「開始!」',W/2,FY+479,16,'#fff','center',{stroke:'#000',sw:3});}
  if(G.paused){c.fillStyle='rgba(0,0,0,.35)';c.fillRect(0,FY,W,500);txt(c,'一時停止',W/2,FY+240,54,'#fff','center',{stroke:'#000',sw:6,font:SERIF});txt(c,'▶ボタンで再開',W/2,FY+290,18,'#ffe27a','center',{stroke:'#000',sw:4});}
 }
 function drawTitle(){
