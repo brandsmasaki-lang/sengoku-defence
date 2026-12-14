@@ -31,10 +31,11 @@ html,body{margin:0;width:100%;height:100%;overscroll-behavior:none;background:#3
  align-items:center;justify-content:center;gap:.55em;flex-direction:column;
  padding:24px;text-align:center;color:#fff4d6;font:16px system-ui,sans-serif;background:#3b291b}
 #rotate strong{font-size:clamp(18px,5vw,26px)}
-#full,#rank-open{position:absolute;top:calc(var(--st) + 8px);
+#full,#rank-open,#sound{position:absolute;top:calc(var(--st) + 8px);
  min-height:40px;padding:6px 10px;border:1px solid #dbb65b;border-radius:7px;
  color:#fff4d6;background:#53371e;font:bold 13px system-ui,sans-serif;cursor:pointer}
 #full{right:calc(var(--sr) + 10px)}
+#sound{left:calc(var(--sl) + 108px)}
 #rank-open{left:calc(var(--sl) + 10px)}
 #rank-layer{position:absolute;z-index:2;inset:var(--st) var(--sr) var(--sb) var(--sl);padding:8px;
  display:grid;place-items:center;background:#21190ce8;color:#fff4d6;font:14px system-ui,sans-serif}
@@ -56,7 +57,7 @@ html,body{margin:0;width:100%;height:100%;overscroll-behavior:none;background:#3
 #rank-copy-field{margin:4px 0;width:100%;min-height:68px;box-sizing:border-box;color:#20160d;
  background:#fff4d6;user-select:text;-webkit-user-select:text}
 @media(max-width:480px){#rank-list{columns:1}}
-@media(orientation:portrait){#c,#full,#rank-open,#rank-layer{visibility:hidden}#rotate{display:flex}}
+@media(orientation:portrait){#c,#full,#rank-open,#rank-layer,#sound{visibility:hidden}#rotate{display:flex}}
 </style>
 </head>
 <body>
@@ -64,6 +65,7 @@ html,body{margin:0;width:100%;height:100%;overscroll-behavior:none;background:#3
  <canvas id="c" aria-label="戦国ディフェンスのゲーム盤"></canvas>
  <div id="rotate" role="status"><strong>端末を横向きにしてください</strong><span>横画面にするとプレイできます</span></div>
  <button id="full" type="button" hidden>全画面</button>
+ <button id="sound" type="button" aria-pressed="true">音 ON</button>
  <button id="rank-open" type="button" aria-haspopup="dialog">ランキング</button>
  <div id="rank-layer" role="dialog" aria-modal="true" aria-labelledby="rank-title" hidden>
   <section id="rank-panel">
@@ -90,8 +92,90 @@ const portraitQuery=matchMedia('(orientation: portrait)');
 let RX=1,RY=1,shapeX=1,shapeY=1,bg=null;
 const DIRS=[[1,0],[0,-1],[0,1],[-1,0]];
 const TAU=Math.PI*2;
+const MAX_PLAY_SPEED=5;
 const GATE=[3]; // 右中央1マス
 const entryRow=(difficulty)=>difficulty===0?0:3; // やさしいは左上、ほかは左中央
+
+/* ---------- サウンド ---------- */
+const soundButton=document.getElementById('sound');
+// Track entries are bundled only when their license permits public game distribution.
+const MUSIC_TRACKS={battle:'./assets/audio/battle.m4a',boss:'./assets/audio/boss.m4a'};
+const musicBuffers=Object.create(null),musicLoads=Object.create(null);
+const musicOffsets={battle:0,boss:0};
+let playingMusic=null;
+const tones={
+ wave:[146,88,.25,.24,'triangle',.24], place:[330,165,.078,.21,'triangle',.07],
+ upgrade:[410,790,.145,.17,'triangle',.10], shot:[190,65,.05,.10,'square',.125],
+ cannon:[97,35,.20,.22,'triangle',.21], defeat:[270,119,.070,.11,'triangle',.12],
+ breach:[156,52,.32,.22,'sawtooth',.28],
+};
+const lastTone=Object.create(null);
+let soundEnabled=true,soundCtx,soundBus;
+try{soundEnabled=localStorage.getItem('sengoku.audio')!=='off';}catch(e){}
+function showSound(){soundButton.textContent=soundEnabled?'音 ON':'音 OFF';soundButton.setAttribute('aria-pressed',String(soundEnabled));}
+function unlockSound(){
+ if(!soundEnabled)return;
+ try{
+  if(!soundCtx){
+   const Context=window.AudioContext||window.webkitAudioContext;
+   if(!Context)return;
+   soundCtx=new Context();
+   soundBus=soundCtx.createDynamicsCompressor();soundBus.connect(soundCtx.destination);
+  }
+  if(soundCtx.state!=='running')soundCtx.resume().catch(()=>{});
+  for(const key of Object.keys(MUSIC_TRACKS))loadMusic(key);
+ }catch(e){}
+}
+function se(key){
+ if(!soundEnabled||document.hidden||soundCtx?.state!=='running')return;
+ const [f0,f1,len,vol,wave,minGap]=tones[key],now=soundCtx.currentTime;
+ if(now-(lastTone[key]??-Infinity)<minGap)return;
+ lastTone[key]=now;
+ const o=soundCtx.createOscillator(),g=soundCtx.createGain();
+ o.type=wave;o.frequency.setValueAtTime(f0,now);o.frequency.exponentialRampToValueAtTime(f1,now+len);
+ g.gain.setValueAtTime(.001,now);g.gain.linearRampToValueAtTime(vol,now+.008);g.gain.exponentialRampToValueAtTime(.001,now+len);
+ o.connect(g);g.connect(soundBus);o.onended=()=>{o.disconnect();g.disconnect();};o.start(now);o.stop(now+len+.01);
+}
+function desiredMusic(){
+ if(!soundEnabled||document.hidden||portraitQuery.matches||G?.state!=='play'||G.paused||G.prep||!rankLayer.hidden)return null;
+ return G.enemies.some(e=>!e.dead&&e.type==='boss')?'boss':'battle';
+}
+function loadMusic(key){
+ const url=MUSIC_TRACKS[key];
+ if(!url||!soundCtx||musicLoads[key]||musicBuffers[key])return;
+ musicLoads[key]=fetch(url).then(r=>{if(!r.ok)throw Error('BGM '+r.status);return r.arrayBuffer();})
+  .then(bytes=>soundCtx.decodeAudioData(bytes)).then(buffer=>{musicBuffers[key]=buffer;syncMusic();})
+  .catch(()=>{delete musicLoads[key];});
+}
+function syncMusic(){
+ const wanted=desiredMusic();
+ if(playingMusic?.key===wanted)return;
+ const buffer=musicBuffers[wanted],old=playingMusic;
+ if(!soundCtx||(!old&&!buffer))return;
+ if(wanted&&!buffer)return; // Keep the current track until the next one is ready.
+ const now=soundCtx.currentTime;
+ if(old){
+  musicOffsets[old.key]=(old.offset+now-old.started)%old.source.buffer.duration;
+  old.gain.gain.cancelScheduledValues(now);
+  old.gain.gain.setTargetAtTime(.001,now,.018);
+  old.source.stop(now+.10);
+  playingMusic=null;
+ }
+ if(wanted==='battle')musicOffsets.boss=0;
+ if(!buffer)return;
+ const source=soundCtx.createBufferSource(),gain=soundCtx.createGain(),offset=musicOffsets[wanted]%buffer.duration;
+ source.buffer=buffer;source.loop=true;
+ gain.gain.setValueAtTime(.001,now);gain.gain.linearRampToValueAtTime(.22,now+.08);
+ source.connect(gain);gain.connect(soundBus);
+ source.onended=()=>{source.disconnect();gain.disconnect();};
+ source.start(now,offset);playingMusic={key:wanted,source,gain,offset,started:now};
+}
+soundButton.addEventListener('click',()=>{
+ soundEnabled=!soundEnabled;
+ try{localStorage.setItem('sengoku.audio',soundEnabled?'on':'off');}catch(e){}
+ showSound();unlockSound();syncMusic();
+});
+showSound();
 
 /* ---------- 定義 ---------- */
 const TD=[
@@ -283,6 +367,7 @@ function buildQueue(w){
  return q;
 }
 function startWave(){
+ se("wave");
  G.wave++;G.queue=buildQueue(G.wave);G.spawnT=0;G.spawnIv=Math.max(.35,.95-G.wave*.025);
  G.waveActive=true;G.bonusGiven=false;G.airSpawned=0;
  if(airWave(G.wave))banner('第'+G.wave+'波','飛び凧が中央を突破！','#a8e9ff');
@@ -318,7 +403,7 @@ function damage(e,amt,kind){
  if(e.hp<=0)kill(e);
 }
 function kill(e){
- if(e.dead)return;e.dead=true;G.money+=e.rew;G.score+=e.sc;
+ if(e.dead)return;e.dead=true;G.money+=e.rew;G.score+=e.sc;se("defeat");
  fxText(e.x,e.y-e.rad-6,'+'+e.rew+'両','#ffd84a',15);
  G.fx.push({t:0,life:1,f:(p)=>{ctx.fillStyle='rgba(235,245,255,'+(1-p)*.85+')';ctx.beginPath();ctx.ellipse(e.x,e.y-e.rad-p*44,5,7+p*3,0,0,TAU);ctx.fill();
   ctx.beginPath();ctx.moveTo(e.x-3,e.y-e.rad-p*44+5);ctx.quadraticCurveTo(e.x,e.y-e.rad-p*44+18,e.x+3,e.y-e.rad-p*44+5);ctx.fill();}});
@@ -332,6 +417,7 @@ function kill(e){
 }
 function applySlow(e,f,t){if(f<=e.slowF||e.slowT<=0){e.slowF=f;}e.slowT=Math.max(e.slowT,t);}
 function explode(x,y,rad,dmg,kind,L){
+ se("cannon");
  L=L||0;
  for(const e of G.enemies){if(e.dead)continue;const d=Math.hypot(e.x-x,e.y-y);
   if(d<=rad+e.rad*.6)damage(e,dmg*(1-.4*Math.min(1,d/rad)),kind);}
@@ -408,7 +494,7 @@ function updTower(t,dt){
  const len=t.i===2?30+L*5:22+L*3;
  const mx=t.x+Math.cos(t.ang)*len,my=t.y+Math.sin(t.ang)*len;
  if(t.i===0){
-  damage(tg,td.dmg[L],'p');
+  se("shot");damage(tg,td.dmg[L],'p');
   muzzleFlash(mx,my,t.ang,[6,10,15][L]);puff(mx,my,4+L*2,'200,200,200',.45+L*.1,14+L*6,.5);
   const cols=['255,240,170','255,170,60','255,100,30'];
   for(let k=0;k<=L;k++){const off=(k-L/2)*5,nx=-Math.sin(t.ang)*off,ny=Math.cos(t.ang)*off,tx2=tg.x+nx*.4,ty2=tg.y+ny*.4;
@@ -514,7 +600,7 @@ function flightY(x,lane,diff){
  return FY+(middle+(GATE[0]-lane)*b+.5)*CELL;
 }
 function leakEnemy(e){
- e.dead=true;G.lives=Math.max(0,G.lives-e.life);G.redFlash=.7;shake(6);
+ e.dead=true;se("breach");G.lives=Math.max(0,G.lives-e.life);G.redFlash=.7;shake(6);
  fxText(W-70,e.y-10,'命 -'+e.life,'#ff5a4a',22);ring(W-30,e.y,10,60,'rgba(255,80,60,A)',.5,4);
 }
 function updEnemy(e,dt){
@@ -605,7 +691,7 @@ function tryBuild(c,r,i){
   G.blocked=blk;G.dist=d;
   for(const [e,n] of reroute){e.tc=n[0];e.tr=n[1];}
  }
- G.money-=td.cost;
+ G.money-=td.cost;se("place");
  const x=c*CELL+CELL/2,y=FY+r*CELL+CELL/2;
  G.towers.push({i,c,r,x,y,L:0,cool:0,ang:0,inv:td.cost,armed:true,born:G.time,rec:0});
  for(let k=0;k<5;k++)puff(x+rand(-16,16),y+rand(4,16),6,'190,165,120',.5,10,.6);
@@ -615,7 +701,7 @@ function tryBuild(c,r,i){
 function upgrade(t){
  if(t.L>=2)return;const cost=upCost(t.i,t.L);
  if(G.money<cost){toast('資金(両)が足りません');return;}
- G.money-=cost;t.inv+=cost;t.L++;t.upT=G.time;
+ G.money-=cost;se("upgrade");t.inv+=cost;t.L++;t.upT=G.time;
  const x=t.x,y=t.y,col=t.L===2?'rgba(255,215,70,A)':'rgba(220,230,240,A)';
  ring(x,y,12,46,col,.55,4);ring(x,y,6,30,'rgba(255,255,255,A)',.4,2);flashAt(x,y,30,col,.25);
  for(let k=0;k<12;k++){const a=rand(0,TAU),r0=rand(8,22),sp=rand(26,60);
@@ -1005,7 +1091,7 @@ function click(p){
  }
  if(p.y>=BY){
   if(inR(p,BTN.pause))G.paused=!G.paused;
-  else if(inR(p,BTN.speed))G.speed=G.speed%3+1;
+  else if(inR(p,BTN.speed))G.speed=G.speed%MAX_PLAY_SPEED+1;
   else if(inR(p,BTN.skip)){if(G.prep){G.prep=false;startWave();}else if(!G.waveActive&&G.nextT>0){G.money+=skipBonus(G.nextT);G.nextT=0;}}
   else if(G.sel&&inR(p,BTN.up))upgrade(G.sel);
   else if(G.sel&&inR(p,BTN.sell))sell(G.sel);
@@ -1023,10 +1109,10 @@ function click(p){
  }
  G.sel=null;
 }
-cv.addEventListener('pointerdown',ev=>{if(portraitQuery.matches)return;ev.preventDefault();try{cv.setPointerCapture(ev.pointerId)}catch(e){}
+cv.addEventListener('pointerdown',ev=>{if(portraitQuery.matches)return;unlockSound();ev.preventDefault();try{cv.setPointerCapture(ev.pointerId)}catch(e){}
  const p=pt(ev);if(G){G.mx=p.x;G.my=p.y;}
  if(G&&G.state==='play'&&G.tool!==null&&p.y>=FY&&p.y<BY&&!towerAt(Math.floor(p.x/CELL),Math.floor((p.y-FY)/CELL))){G.drag=true;return;}
- click(p);});
+ click(p);syncMusic();});
 function endDrag(ev){if(!G||!G.drag)return;G.drag=false;const p=pt(ev);G.mx=p.x;G.my=p.y;if(p.y>=FY&&p.y<BY)click(p);}
 cv.addEventListener('pointerup',endDrag);
 cv.addEventListener('pointercancel',()=>{if(G)G.drag=false;});
@@ -1035,18 +1121,19 @@ cv.addEventListener('contextmenu',ev=>{ev.preventDefault();if(G){G.tool=null;G.s
 addEventListener('keydown',ev=>{
  if(!rankLayer.hidden){if(ev.key==='Escape')closeRanks();return;}
  if(portraitQuery.matches||!G||G.state!=='play')return;
- const k=ev.key;
+ unlockSound();const k=ev.key;
  if(k>='1'&&k<='6')setTool(+k-1);
  else if(k===' '){ev.preventDefault();G.paused=!G.paused;}
  else if(k==='Escape'){G.tool=null;G.sel=null;}
- else if(k==='f'||k==='F')G.speed=G.speed%3+1;
+ else if(k==='f'||k==='F')G.speed=G.speed%MAX_PLAY_SPEED+1;
  else if((k==='u'||k==='U')&&G.sel)upgrade(G.sel);
  else if((k==='s'||k==='S'||k==='Delete'||k==='Backspace')&&G.sel)sell(G.sel);
+ syncMusic();
 });
 cv.addEventListener('touchmove',e=>e.preventDefault(),{passive:false});
 cv.addEventListener('gesturestart',e=>e.preventDefault());
 cv.addEventListener('wheel',e=>e.preventDefault(),{passive:false});
-document.addEventListener('visibilitychange',()=>{if(document.hidden&&G&&G.state==='play')G.paused=true;});
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&G&&G.state==='play')G.paused=true;syncMusic();});
 
 /* ---------- ランキングと共有 ---------- */
 const rankLayer=document.getElementById('rank-layer'),rankList=document.getElementById('rank-list'),
@@ -1075,12 +1162,12 @@ function renderRanks(){
 }
 function closeRanks(){
  rankLayer.hidden=true;
- cv.removeAttribute('aria-hidden');fullButton.removeAttribute('inert');rankButton.removeAttribute('inert');
+ cv.removeAttribute('aria-hidden');fullButton.removeAttribute('inert');rankButton.removeAttribute('inert');soundButton.removeAttribute('inert');
  rankButton.focus();
 }
 rankButton.addEventListener('click',()=>{
  rankDiff=G?.state==='over'?G.diff:diffSel;renderRanks();rankLayer.hidden=false;
- cv.setAttribute('aria-hidden','true');fullButton.setAttribute('inert','');rankButton.setAttribute('inert','');
+ cv.setAttribute('aria-hidden','true');fullButton.setAttribute('inert','');rankButton.setAttribute('inert','');soundButton.setAttribute('inert','');syncMusic();
  rankClose.focus();
 });
 rankClose.addEventListener('click',closeRanks);
@@ -1149,6 +1236,7 @@ function loop(now){
   let rem=dt*G.speed;
   while(rem>0&&G.state==='play'){const s=Math.min(rem,1/60);step(s);rem-=s;}
  }
+ syncMusic();
  if(!portraitQuery.matches)draw();
  requestAnimationFrame(loop);
 }
