@@ -148,6 +148,8 @@ function nextOnMap(c,r,d,downhill){
  return best;
 }
 const waveBonus=w=>(5+w*2)/2;
+// 討伐報酬は波ごとに基本額の5%を加え、半両刻みに丸める。
+const defeatReward=(base,w)=>Math.round(base*(19+w)/10)/2;
 const skipBonus=t=>Math.floor(t)/2;
 function toast(s){G.msg=s;G.msgT=1.8;}
 
@@ -170,7 +172,7 @@ function startWave(){
 function spawn(type){
  const d=ET[type],row=entryRow(G.diff);
  const mul=G.D.hp*Math.pow(1.11,G.wave-1);
- G.enemies.push({type,hp:d.hp*mul,max:d.hp*mul,sp:d.sp*K,rew:d.rew,life:d.life,sc:d.sc,rad:d.rad*K,arm:d.arm,
+ G.enemies.push({type,hp:d.hp*mul,max:d.hp*mul,sp:d.sp*K,rew:defeatReward(d.rew,G.wave),life:d.life,sc:d.sc,rad:d.rad*K,arm:d.arm,
   x:-24*K,y:FY+(row+.5)*CELL,cc:-1,cr:row,tc:0,tr:row,ox:rand(-7,7)*K,oy:rand(-9,9)*K,vx:0,vy:0,
   slowF:1,slowT:0,pDps:0,pT:0,bT:0,bDps:0,flash:0,ph:Math.random()*6,exit:false,dead:false,prog:9999,txt:0});
 }
