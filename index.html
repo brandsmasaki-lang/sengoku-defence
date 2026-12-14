@@ -115,6 +115,7 @@ const ET={
  musha:{name:'武者',  hp:170, sp:55, rew:6, life:1, sc:50, rad:16,arm:1},
  tank :{name:'鉄甲車',hp:240, sp:42, rew:10,life:1, sc:80, rad:21,arm:.35},
  boss :{name:'大将',  hp:2500,sp:36, rew:60,life:3,sc:500,rad:27,arm:.6},
+ kite :{name:'飛び凧',hp:70,sp:100,rew:4,life:1,sc:40,rad:13,arm:1,air:true},
 };
 const DIFF=[
  {name:'易しい',hp:.8,lives:25,difficultyStep:.05},
@@ -209,16 +210,17 @@ const START_MONEY=10;
 const DIFF_KEYS=['easy','normal','hard'];
 const DIFF_LABELS=['やさしい','普通','難しい'];
 const RANK_KEY='sengoku_rank_v1';
+const RULES_VERSION='air1';
 const query=new URLSearchParams(location.search);
 const preset=DIFF_KEYS.indexOf(query.get('d'));
 const rawTarget=query.get('target');
-const challenge=preset>=0&&/^\d{1,12}$/.test(rawTarget||'')?{d:preset,score:Number(rawTarget)}:null;
+const challenge=preset>=0&&/^\d{1,12}$/.test(rawTarget||'')?{d:preset,score:Number(rawTarget),sameRules:query.get('rules')===RULES_VERSION}:null;
 const scoreFormat=new Intl.NumberFormat('ja-JP');
 const scoreText=n=>scoreFormat.format(n);
 let G=null;let diffSel=preset>=0?preset:1;
 function rankSlice(entries){
  return (Array.isArray(entries)?entries:[]).filter(e=>e&&Number.isSafeInteger(e.score)&&e.score>=0
-  &&Number.isSafeInteger(e.wave)&&e.wave>=1).map(e=>({score:e.score,wave:e.wave}))
+  &&Number.isSafeInteger(e.wave)&&e.wave>=1).map(e=>({score:e.score,wave:e.wave,rules:e.rules===RULES_VERSION?RULES_VERSION:'classic'}))
   .sort((a,b)=>b.score-a.score||b.wave-a.wave).slice(0,10);
 }
 let ranks=[[],[],[]],rankPersist=true;
@@ -226,7 +228,7 @@ try{const saved=JSON.parse(localStorage.getItem(RANK_KEY)||'[]');if(Array.isArra
 function bestScore(d){return ranks[d][0]?.score||0;}
 function saveRun(game){
  if(game.rankSaved||game.wave<1)return;
- game.rankSaved=true;const table=ranks[game.diff];const entry={score:game.score,wave:game.wave};
+ game.rankSaved=true;const table=ranks[game.diff];const entry={score:game.score,wave:game.wave,rules:RULES_VERSION};
  const at=table.findIndex(e=>entry.score>e.score||(entry.score===e.score&&entry.wave>e.wave));
  const i=at<0?table.length:at;
  if(i<10){game.rankPlace=i+1;table.splice(i,0,entry);table.length=Math.min(table.length,10);}
@@ -236,7 +238,7 @@ function emptyBlk(){return Array.from({length:ROWS},()=>Array(COLS).fill(false))
 function newGame(d){
  const D=DIFF[d];
  G={state:'play',diff:d,D,paused:false,speed:1,money:START_MONEY,lives:D.lives,score:0,wave:0,
-  towers:[],decals:[],shake:0,banner:null,redFlash:0,blocked:emptyBlk(),dist:null,enemies:[],proj:[],clouds:[],fx:[],queue:[],spawnT:0,spawnIv:.9,
+  towers:[],decals:[],shake:0,banner:null,redFlash:0,blocked:emptyBlk(),dist:null,enemies:[],proj:[],clouds:[],fx:[],queue:[],spawnT:0,spawnIv:.9,airSpawned:0,
   prep:true,waveActive:false,nextT:0,bonusGiven:true,sel:null,tool:null,mx:0,my:0,msg:'',msgT:0,time:0,over:false};
  G.dist=computeDist(G.blocked);
 }
@@ -267,6 +269,8 @@ const skipBonus=t=>Math.ceil(Math.floor(t)/2);
 function toast(s){G.msg=s;G.msgT=1.8;}
 
 /* ---------- 波 ---------- */
+const airWave=w=>w>=15&&(w%5===0||(w>=29&&w%10===9));
+const airCount=w=>airWave(w)?Math.min(12,1+Math.floor((w-15)/5)):0;
 function buildQueue(w){
  const q=[];const add=(t,n)=>{for(let i=0;i<n;i++)q.push(t);};
  add('ashi',4+Math.floor(w*1.8));
@@ -274,20 +278,23 @@ function buildQueue(w){
  if(w>=4)add('musha',Math.floor((w-2)/2));
  if(w>=6)add('tank',Math.floor((w-3)/3));
  if(w%10===0)add('boss',w/10);
+ add('kite',airCount(w));
  for(let i=q.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[q[i],q[j]]=[q[j],q[i]];}
  return q;
 }
 function startWave(){
  G.wave++;G.queue=buildQueue(G.wave);G.spawnT=0;G.spawnIv=Math.max(.35,.95-G.wave*.025);
- G.waveActive=true;G.bonusGiven=false;
- if(G.wave%10===0)banner('大将 出陣!','第'+G.wave+'波','#ff8a6a');else banner('第'+G.wave+'波','敵襲!');
+ G.waveActive=true;G.bonusGiven=false;G.airSpawned=0;
+ if(airWave(G.wave))banner('第'+G.wave+'波','飛び凧が中央を突破！','#a8e9ff');
+ else if(G.wave%10===0)banner('大将 出陣!','第'+G.wave+'波','#ff8a6a');else banner('第'+G.wave+'波','敵襲!');
 }
 const physicalDamageScale=(w,step)=>(1-step)**Math.floor(w/10);
 const enemyMoveScale=(w,step)=>(1+step)**Math.floor(w/10);
 function spawn(type){
  const d=ET[type],row=entryRow(G.diff);
  const mul=G.D.hp*Math.pow(1.11,G.wave-1);
- G.enemies.push({type,hp:d.hp*mul,max:d.hp*mul,sp:d.sp*K*enemyMoveScale(G.wave,G.D.difficultyStep),rew:defeatReward(d.rew,G.wave),life:d.life,sc:d.sc,rad:d.rad*K,arm:d.arm*physicalDamageScale(G.wave,G.D.difficultyStep),
+ const airLane=d.air?3+(G.airSpawned++%2):null;
+ G.enemies.push({type,airLane,hp:d.hp*mul,max:d.hp*mul,sp:d.sp*K*enemyMoveScale(G.wave,G.D.difficultyStep),rew:defeatReward(d.rew,G.wave),life:d.life,sc:d.sc,rad:d.rad*K,arm:d.arm*physicalDamageScale(G.wave,G.D.difficultyStep),
   x:-24*K,y:FY+(row+.5)*CELL,cc:-1,cr:row,tc:0,tr:row,ox:rand(-7,7)*K,oy:rand(-9,9)*K,vx:0,vy:0,
   slowF:1,slowT:0,pDps:0,pT:0,bT:0,bDps:0,flash:0,ph:Math.random()*6,exit:false,dead:false,prog:9999,txt:0});
 }
@@ -501,15 +508,31 @@ function retarget(e){
  const n=bestNext(c,r,true);
  if(n){e.tc=n[0];e.tr=n[1];}else{e.tc=c;e.tr=r;}
 }
+function flightY(x,lane,diff){
+ const start=entryRow(diff),a=clamp((x-CELL)/(3*CELL),0,1),b=clamp((x-(W-3*CELL))/(2*CELL),0,1);
+ const middle=start+(lane-start)*a;
+ return FY+(middle+(GATE[0]-lane)*b+.5)*CELL;
+}
+function leakEnemy(e){
+ e.dead=true;G.lives=Math.max(0,G.lives-e.life);G.redFlash=.7;shake(6);
+ fxText(W-70,e.y-10,'命 -'+e.life,'#ff5a4a',22);ring(W-30,e.y,10,60,'rgba(255,80,60,A)',.5,4);
+}
 function updEnemy(e,dt){
  if(e.slowT>0){e.slowT-=dt;if(e.slowT<=0)e.slowF=1;}
  if(e.pT>0){e.pT-=dt;e.hp-=e.pDps*dt;if(e.pT<=0)e.pDps=0;if(e.hp<=0){kill(e);return;}}
  if(e.bT>0){e.bT-=dt;e.hp-=e.bDps*dt;if(e.bT<=0)e.bDps=0;if(e.hp<=0){kill(e);return;}}
  if(e.flash>0)e.flash-=dt;if(e.txt>0)e.txt-=dt;
  const sp=e.sp*e.slowF,ox=e.x,oy=e.y;
- if(e.exit){
+ if(e.airLane!==null){
+  const x=e.x+sp*dt;
+  const y=flightY(x,e.airLane,G.diff);
+  const distance=Math.hypot(x-e.x,y-e.y);
+  const f=distance>0?Math.min(1,sp*dt/distance):0;
+  e.x+=(x-e.x)*f;e.y=flightY(e.x,e.airLane,G.diff);e.prog=W-e.x;
+  if(e.x>W+30)leakEnemy(e);
+ }else if(e.exit){
   e.x+=sp*dt;e.prog=-1000;
-  if(e.x>W+30){e.dead=true;G.lives=Math.max(0,G.lives-e.life);G.redFlash=.7;shake(6);fxText(W-70,e.y-10,'命 -'+e.life,'#ff5a4a',22);ring(W-30,e.y,10,60,'rgba(255,80,60,A)',.5,4);}
+  if(e.x>W+30)leakEnemy(e);
  }else{
   if(G.dist[e.tr][e.tc]===Infinity)retarget(e);
   const tx=e.tc*CELL+CELL/2+e.ox,ty=FY+e.tr*CELL+CELL/2+e.oy;
@@ -571,7 +594,7 @@ function tryBuild(c,r,i){
   let ok=d[entryRow(G.diff)][0]!==Infinity;
   const reroute=[];
   for(const e of G.enemies){
-   if(e.dead||e.exit)continue;
+   if(e.dead||e.exit||e.airLane!==null)continue;
    const ec=clamp(Math.floor(e.x/CELL),0,COLS-1),er=clamp(Math.floor((e.y-FY)/CELL),0,ROWS-1);
    if(blk[er][ec]){
     const n=nextOnMap(ec,er,d,false);
@@ -600,10 +623,15 @@ function upgrade(t){
    ctx.beginPath();ctx.moveTo(px,py-4);ctx.lineTo(px+1.5,py-1.5);ctx.lineTo(px+4,py);ctx.lineTo(px+1.5,py+1.5);ctx.lineTo(px,py+4);ctx.lineTo(px-1.5,py+1.5);ctx.lineTo(px-4,py);ctx.lineTo(px-1.5,py-1.5);ctx.closePath();ctx.fill();}});}
  fxText(x,y-30,t.L===2?'最大強化!':'強化!','#ffe27a',t.L===2?18:15);shake(t.L===2?3:1.5);
 }
+const salePenalty=t=>Math.max(25,Math.round(t.inv*2));
 function sell(t){
+ if(!G.towers.includes(t))return;
+ const loss=Math.min(G.score,salePenalty(t));
+ G.score-=loss;
  const v=Math.round(t.inv*.6);G.money+=v;G.towers=G.towers.filter(x=>x!==t);
  if(!TD[t.i].mine){G.blocked[t.r][t.c]=false;G.dist=computeDist(G.blocked);}
- if(G.sel===t)G.sel=null;fxText(t.x,t.y-14,'+'+v,'#ffd84a',15);
+ if(G.sel===t)G.sel=null;fxText(t.x,t.y-14,'+'+v+'両','#ffd84a',15);
+ toast('売却 +'+v+'両 ／ 得点 −'+loss+'点');
  for(let k=0;k<4;k++)puff(t.x+rand(-12,12),t.y+rand(-6,10),6,'190,165,120',.5,10,.6);
 }
 
@@ -679,6 +707,18 @@ function drawTower(c,i,L,x,y,ang,alpha,ex){
  const size=44*K*pulse;c.translate(x,y);c.scale(shapeX,shapeY);c.drawImage(frame,-size/2,-size*.54,size,size);c.restore();
 }
 function soldier(c,type,stride){
+ if(type==='kite'){
+  const sway=[0,1,0,-1][stride];
+  for(let j=0;j<14;j++){
+   const w=j<7?j*2+2:(14-j)*2;
+   tile(c,ink,20-w,4+j*2,w*2,2);
+   if(w>2)tile(c,j%3===0?'#5db5b8':'#347e93',22-w,4+j*2,w*2-4,2);
+  }
+  pixelLine(c,10,17,29,17,'#bff4eb',2);pixelLine(c,20,6,20,27,'#efd2a2',2);
+  tile(c,'#fff3bd',18,14,5,6);tile(c,'#bd6e46',20,15,2,4);
+  pixelLine(c,20,29,17+sway,34,'#bff4eb',2);pixelLine(c,17+sway,34,24+sway,38,'#bff4eb',2);
+  tile(c,'#c44d44',14+sway,33,5,2);return;
+ }
  const cloth={ashi:['#913d34','#da7760'],nin:['#3d4565','#68779c'],musha:['#852d37','#c85755'],boss:['#653955','#ac6481']}[type];
  if(type==='tank'){
    for(const x of [9,17,25,33]){stairs(c,x,26,[4,6,8,8,8,6,4],ink);tile(c,bronze[1],x-2,28,4,3);tile(c,bronze[3],x-1+(stride&1),29,1,1)}
@@ -714,7 +754,7 @@ function soldier(c,type,stride){
 }
 function pixelEnemy(c,e,ph){
  const phase=Math.floor(ph/(Math.PI/2))&3,b=sprite('e'+e.type+'-'+phase,a=>soldier(a,e.type,phase));
- const w={ashi:37,nin:35,musha:46,tank:50,boss:58}[e.type];
+ const w={ashi:37,nin:35,musha:46,tank:50,boss:58,kite:44}[e.type];
  c.save();c.imageSmoothingEnabled=false;if(e.vx<-6)c.scale(-1,1);
  c.drawImage(b,Math.round(-w/2),Math.round(-w*.69),w,w);c.restore();
 }
@@ -724,15 +764,15 @@ function drawEnemy(e){
  c.fillStyle='rgba(0,0,0,.25)';c.beginPath();c.ellipse(0,rad*.65,rad*.95,rad*.34,0,0,TAU);c.fill();
  if(e.slowT>0){c.strokeStyle='rgba(120,210,255,.95)';c.lineWidth=2;c.beginPath();c.ellipse(0,rad*.65,rad*1.15,rad*.46,0,0,TAU);c.stroke();}
  const ph=G.time*(e.sp/K*e.slowF/65)*7+e.ph;
- c.translate(0,-Math.abs(Math.sin(ph))*(e.type==='tank'?.6:2));
+ c.translate(0,-Math.abs(Math.sin(ph))*(e.type==='tank'?.6:2)-(e.airLane===null?0:10));
  pixelEnemy(c,e,ph);
  if(e.flash>0){c.globalAlpha=.45;c.fillStyle='#fff';c.beginPath();c.arc(0,-2,rad,0,TAU);c.fill();c.globalAlpha=1;}
  if(e.bT>0){for(let k=0;k<4;k++){const fx=(k-1.5)*rad*.45,fh=rad*(.7+Math.random()*.7);c.fillStyle='rgba(255,'+(110+Math.random()*90|0)+',30,.85)';
    c.beginPath();c.moveTo(fx-4,-2);c.quadraticCurveTo(fx-2,-fh*.6,fx+Math.random()*3-1.5,-fh-4);c.quadraticCurveTo(fx+3,-fh*.5,fx+4,-2);c.closePath();c.fill();}}
  if(e.pT>0){c.fillStyle='rgba(120,220,90,.3)';c.beginPath();c.arc(0,-2,rad+3,0,TAU);c.fill();}
  c.restore();
- if(e.hp<e.max||e.type==='tank'||e.type==='boss'){
-  const w=e.rad*2+6,x=e.x-w/2,y=e.y-e.rad-(e.type==='ashi'||e.type==='nin'?16:14)-(e.type==='boss'?20:e.type==='tank'?6:0),f=clamp(e.hp/e.max,0,1);
+ if(e.hp<e.max||e.type==='tank'||e.type==='boss'||e.type==='kite'){
+  const w=e.rad*2+6,x=e.x-w/2,y=e.y-e.rad-(e.type==='ashi'||e.type==='nin'?16:14)-(e.type==='boss'?20:e.type==='tank'?6:e.type==='kite'?17:0),f=clamp(e.hp/e.max,0,1);
   c.fillStyle='#d02a2a';c.fillRect(x,y,w,4);c.fillStyle='#3ee04a';c.fillRect(x,y,w*f,4);
   c.strokeStyle='rgba(0,0,0,.6)';c.lineWidth=1;c.strokeRect(x,y,w,4);
  }
@@ -799,6 +839,15 @@ function draw(){
  c.save();if(G.shake>0)c.translate(rand(-1,1)*G.shake,rand(-1,1)*G.shake);
  for(const d of G.decals){const a=Math.min(1,(d.life-d.t)/1.5)*.35;c.fillStyle='rgba(30,20,10,'+a+')';c.beginPath();c.ellipse(d.x,d.y+2,d.r,d.r*.6,0,0,TAU);c.fill();}
  // 配置可能表示
+ if(airWave(G.wave)){
+  c.save();c.strokeStyle='rgba(166,239,255,.5)';c.lineWidth=2.5;c.setLineDash([10,8]);
+  for(const lane of [3,4].slice(0,Math.min(airCount(G.wave),2))){
+   c.beginPath();for(const x of [CELL/2,CELL,4*CELL,W-3*CELL,W-CELL,W-CELL/2]){
+    const y=flightY(x,lane,G.diff);if(x===CELL/2)c.moveTo(x,y);else c.lineTo(x,y);
+   }c.stroke();
+  }
+  c.restore();
+ }
  if(G.tool!==null){
   c.fillStyle='rgba(255,255,255,.12)';
   for(let r=0;r<ROWS;r++)for(let q=1;q<COLS-1;q++)if(!towerAt(q,r))c.fillRect(q*CELL+1,FY+r*CELL+1,CELL-2,CELL-2);
@@ -819,7 +868,7 @@ function draw(){
  // 櫓+敵を奥行き順
  const items=[];
  for(const t of G.towers)if(!TD[t.i].mine)items.push({y:t.y,f:()=>{const s=clamp((G.time-t.born)*6,0,1);drawTower(c,t.i,t.L,t.x,t.y-(1-s)*14,t.ang,s,{rec:t.rec,upT:t.upT});}});
- for(const e of G.enemies)items.push({y:e.y+e.rad*.6,f:()=>drawEnemy(e)});
+ for(const e of G.enemies)items.push({y:e.airLane===null?e.y+e.rad*.6:H+e.y,f:()=>drawEnemy(e)});
  items.sort((a,b)=>a.y-b.y);for(const it of items)it.f();
  for(const p of G.proj)drawProj(p);
  for(const f of G.fx)f.f(f.t/f.life);
@@ -890,7 +939,9 @@ if(G.banner){const b=G.banner,p=b.t/2.2;const a=p<.1?p/.1:p>.8?(1-p)/.2:1;const 
   txt(c,t.L<2?upLine(t.i,t.L):statLine(t.i,t.L),196,584,11,t.L<2?'#b8f090':'#e8dcc0','left',{weight:'normal'});
   if(t.L<2){const uc=upCost(t.i,t.L);button(c,BTN.up,'強化 '+uc+'両','#2d5a2a',{size:14,dim:G.money<uc,hi:'#4f8a3a'});}
   else button(c,BTN.up,'最大強化','#444',{size:14,dim:true,hi:'#666'});
-  button(c,BTN.sell,'売却 +'+Math.round(t.inv*.6),'#6a2a22',{size:14,hi:'#9a4a3a'});
+  button(c,BTN.sell,'','#6a2a22',{hi:'#9a4a3a'});
+  txt(c,'売却 +'+Math.round(t.inv*.6)+'両',441,552,12,'#fff4d6','center');
+  txt(c,'得点 −'+Math.min(G.score,salePenalty(t)),441,565,10,'#ffc29d','center');
  }else if(G.tool!==null){
   const td=TD[G.tool];
   txt(c,td.name+'  '+td.cost+'両',196,552,15,'#ffe27a','left');
@@ -920,11 +971,11 @@ function drawTitle(){
  txt(c,'戦国ディフェンス',W/2,120,76,'#ffe27a','center',{stroke:'#4a2a08',sw:10,font:SERIF});
  txt(c,'〜 関ヶ原の野 〜',W/2,185,28,'#fff4d6','center',{stroke:'#000',sw:5,font:SERIF});
  txt(c,'野原に櫓を並べ、足軽・忍者・武者・鉄甲車の大軍から城門を守り抜け!',W/2,240,17,'#fff','center',{weight:'normal',stroke:'#000',sw:3});
- txt(c,'櫓は自由に置けるが、敵の通り道を完全に塞ぐことはできない。道を曲げて長く歩かせよう。',W/2,268,15,'#e8dcc0','center',{weight:'normal',stroke:'#000',sw:3});
+ txt(c,'地上の敵は櫓で迂回。飛び凧は中央を横切る。道作りと中央の守りが勝負。',W/2,268,15,'#e8dcc0','center',{weight:'normal',stroke:'#000',sw:3});
  txt(c,'難易度',W/2,310,15,'#d8c7a0','center',{weight:'normal'});
  TITLE.d.forEach((r,i)=>button(c,r,DIFF[i].name,i===diffSel?'#8a5a1a':'#4a3320',{sel:i===diffSel,size:20}));
  button(c,TITLE.start,'出　陣','#8a2a1e',{size:32,hi:'#c84a30'});
- txt(c,challenge&&challenge.d===diffSel?'友達の記録 '+scoreText(challenge.score)+'点　／　自己ベスト '+scoreText(bestScore(diffSel))+'点':'最高得点 '+scoreText(bestScore(diffSel))+'点',W/2,520,18,'#ffe27a','center',{stroke:'#000',sw:3});
+ txt(c,challenge&&challenge.d===diffSel?(challenge.sameRules?'友達の記録 ':'友達の旧ルール記録 ')+scoreText(challenge.score)+'点　／　自己ベスト '+scoreText(bestScore(diffSel))+'点':'最高得点 '+scoreText(bestScore(diffSel))+'点',W/2,520,18,'#ffe27a','center',{stroke:'#000',sw:3});
  txt(c,'操作: タップで選択・設置 / キー 1〜6 櫓選択, Space 停止, F 速度, U 強化, S 売却',W/2,560,13,'#bba878','center',{weight:'normal'});
 }
 function drawOver(){
@@ -932,7 +983,7 @@ function drawOver(){
  txt(c,'城、陥落…',W/2,170,72,'#ff6a5a','center',{stroke:'#300',sw:9,font:SERIF});
  txt(c,'第 '+G.wave+' 波まで持ちこたえた',W/2,255,26,'#fff','center',{stroke:'#000',sw:4});
  txt(c,'得点 '+G.score,W/2,310,34,'#ffe27a','center',{stroke:'#000',sw:5});
- const result=challenge&&challenge.d===G.diff?(G.score>challenge.score?'友達の記録を更新！':G.score===challenge.score?'友達と同点！':'目標まであと '+scoreText(challenge.score-G.score)+'点'):(G.rankPlace?'今回の順位：'+G.rankPlace+'位':'自己ベスト '+scoreText(bestScore(G.diff))+'点');
+ const result=challenge&&challenge.d===G.diff?(!challenge.sameRules?'旧ルールの記録：'+scoreText(challenge.score)+'点':G.score>challenge.score?'友達の記録を更新！':G.score===challenge.score?'友達と同点！':'目標まであと '+scoreText(challenge.score-G.score)+'点'):(G.rankPlace?'今回の順位：'+G.rankPlace+'位':'自己ベスト '+scoreText(bestScore(G.diff))+'点');
  txt(c,result,W/2,355,18,'#d8c7a0','center',{stroke:'#000',sw:3});
  button(c,OVER.again,'もう一度','#8a2a1e',{size:26,hi:'#c84a30'});
  button(c,{x:380,y:480,w:240,h:50},'タイトルへ','#4a3320',{size:18});
@@ -1018,14 +1069,14 @@ function renderRanks(){
  rankList.replaceChildren();
  for(let i=0;i<10;i++){
   const e=ranks[rankDiff][i],li=document.createElement('li');
-  for(const [tag,t] of [['span',(i+1)+'位'],['strong',e?scoreText(e.score)+'点':'—'],['small',e?'第'+e.wave+'波':'']]){
+  for(const [tag,t] of [['span',(i+1)+'位'],['strong',e?scoreText(e.score)+'点':'—'],['small',e?'第'+e.wave+'波'+(e.rules===RULES_VERSION?'':'*'):'']]){
    const node=document.createElement(tag);node.textContent=t;li.append(node);
   }
   rankList.append(li);
  }
  rankCopy.disabled=rankImage.disabled=!ranks[rankDiff].length&&!me;
  copyField.hidden=true;
- rankNote.textContent=rankPersist?'このブラウザでの記録です。':'このブラウザでは記録を保存できません。';
+ rankNote.textContent=rankPersist?(ranks[rankDiff].some(e=>e.rules!==RULES_VERSION)?'このブラウザでの記録です。*は旧ルールでの記録。':'このブラウザでの記録です。'):'このブラウザでは記録を保存できません。';
 }
 function closeRanks(){
  rankLayer.hidden=true;
@@ -1044,9 +1095,10 @@ function rankShareInfo(d){
  const selected=latestRankRun(d)||ranks[d][0];
  const url=new URL(location.protocol==='https:'?location.href:'https://brandsmasaki-lang.github.io/sengoku-defence/');
  url.search='';url.hash='';url.searchParams.set('d',DIFF_KEYS[d]);url.searchParams.set('target',String(selected.score));
+ url.searchParams.set('rules',selected===G||selected.rules===RULES_VERSION?RULES_VERSION:'classic');
  const title='戦国ディフェンス｜'+DIFF_LABELS[d];
  return {selected,url:url.href,title,text:[title,'挑戦スコア：'+scoreText(selected.score)+'点 ／ 第'+selected.wave+'波',
-  '',...ranks[d].map((e,i)=>(i+1)+'位　'+scoreText(e.score)+'点（第'+e.wave+'波）'),'','この記録に挑戦：',url.href].join('\n')};
+  '',...ranks[d].map((e,i)=>(i+1)+'位　'+scoreText(e.score)+'点（第'+e.wave+'波）'+(e.rules===RULES_VERSION?'':'［旧ルール］')),'','この記録に挑戦：',url.href].join('\n')};
 }
 rankCopy.addEventListener('click',async()=>{
  const info=rankShareInfo(rankDiff);
@@ -1074,9 +1126,9 @@ function rankPng(d,info){
   c.fillStyle=i%2?'#312117':'#3c2819';c.fillRect(60,y-28,744,54);
   line((i+1)+'位',82,y,28,'#f2d29a');
   line(e?scoreText(e.score)+'点':'—',460,y,36,'#fff7dd','right');
-  if(e)line('第'+e.wave+'波',779,y,28,'#e8d0a6','right');
+  if(e)line('第'+e.wave+'波'+(e.rules===RULES_VERSION?'':'*'),779,y,28,'#e8d0a6','right');
  }
- line('友達と遊ぶには、LINE用テキストのリンクから',432,1008,22,'#e8d0a6','center');
+ line(ranks[d].some(e=>e.rules!==RULES_VERSION)?'*は旧ルールの記録':'友達と遊ぶには、LINE用テキストのリンクから',432,1008,22,'#e8d0a6','center');
  return art.toDataURL('image/png');
 }
 rankImage.addEventListener('click',async()=>{
