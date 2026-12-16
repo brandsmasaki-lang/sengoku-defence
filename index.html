@@ -251,9 +251,9 @@ const ET={
  kite :{name:'飛び凧',hp:70,sp:100,rew:4,life:1,sc:40,rad:13,arm:1,air:true},
 };
 const DIFF=[
- {name:'易しい',hp:.8,lives:25,difficultyStep:.05},
- {name:'普通',  hp:1,  lives:20,difficultyStep:.10},
- {name:'難しい',hp:1.3,lives:12,difficultyStep:.15},
+ {name:'易しい',hp:.8,lives:25,difficultyStep:.05,lateHpGrowth:.025},
+ {name:'普通',  hp:1,  lives:20,difficultyStep:.10,lateHpGrowth:.035},
+ {name:'難しい',hp:1.3,lives:12,difficultyStep:.15,lateHpGrowth:.045},
 ];
 function upCost(i,L){return Math.round(TD[i].cost*(L===0?0.8:1.6));}
 
@@ -344,7 +344,7 @@ const START_MONEY=10;
 const DIFF_KEYS=['easy','normal','hard'];
 const DIFF_LABELS=['やさしい','普通','難しい'];
 const RANK_KEY='sengoku_rank_v1';
-const RULES_VERSION='air3';
+const RULES_VERSION='flame-balance1';
 const query=new URLSearchParams(location.search);
 const preset=DIFF_KEYS.indexOf(query.get('d'));
 const rawTarget=query.get('target');
@@ -411,9 +411,11 @@ function buildQueue(w){
  if(w>=3)add('nin',Math.floor(w/2));
  if(w>=4)add('musha',Math.floor((w-2)/2));
  if(w>=6)add('tank',Math.floor((w-3)/3));
- if(w%10===0)add('boss',w/10);
  add('kite',airCount(w));
  for(let i=q.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[q[i],q[j]]=[q[j],q[i]];}
+ // 大将は最大2体。雑兵・飛び凧の波に間隔を空けて挿入する。
+ const bosses=w%10===0?(w===10?1:2):0;
+ for(let i=0;i<bosses;i++)q.splice(Math.round(q.length*(i+1)/(bosses+1)),0,'boss');
  return q;
 }
 function startWave(){
@@ -423,11 +425,19 @@ function startWave(){
  if(airWave(G.wave))banner('第'+G.wave+'波','飛び凧が中央を突破！','#a8e9ff');
  else if(G.wave%10===0)banner('大将 出陣!','第'+G.wave+'波','#ff8a6a');else banner('第'+G.wave+'波','敵襲!');
 }
-const physicalDamageScale=(w,step)=>(1-step)**Math.floor(w/10);
-const enemyMoveScale=(w,step)=>(1+step)**Math.floor(w/10);
+// 10波ごとの段差をなくし、31波以降の速度・装甲の伸びは徐々に抑える。
+const pressureTier=w=>{const t=Math.max(0,(w-1)/10);return t<=3?t:3-2*Math.expm1(-(t-3)/2);};
+const physicalDamageScale=(w,step)=>(1-step)**pressureTier(w);
+const enemyMoveScale=(w,step)=>(1+step)**pressureTier(w);
+// HPは25波まで従来どおり。26〜45波で毎波11%から終盤の増加率へ滑らかに移す。
+function enemyHealthScale(w,D){
+ const t=Math.max(0,w-1),base=Math.log1p(.11),late=Math.log1p(D.lateHpGrowth);
+ const early=Math.min(t,24),transition=clamp(t-24,0,20),after=Math.max(0,t-44);
+ return D.hp*Math.exp(base*(early+transition)+(late-base)*transition*transition/40+late*after);
+}
 function spawn(type){
  const d=ET[type],row=entryRow(G.diff);
- const mul=G.D.hp*Math.pow(1.11,G.wave-1);
+ const mul=enemyHealthScale(G.wave,G.D);
  const airLane=d.air?3+(G.airSpawned++%2):null;
  G.enemies.push({type,airLane,hp:d.hp*mul,max:d.hp*mul,sp:d.sp*K*enemyMoveScale(G.wave,G.D.difficultyStep),rew:defeatReward(d.rew,G.wave),life:d.life,sc:d.sc,rad:d.rad*K,arm:d.arm*physicalDamageScale(G.wave,G.D.difficultyStep),
   x:-24*K,y:FY+(row+.5)*CELL,cc:-1,cr:row,tc:0,tr:row,ox:rand(-7,7)*K,oy:rand(-9,9)*K,vx:0,vy:0,
@@ -510,12 +520,25 @@ function muzzleFlash(x,y,ang,size){
   ctx.fillStyle='rgba(255,255,220,'+a+')';ctx.beginPath();ctx.arc(0,0,size*.6,0,TAU);ctx.fill();ctx.restore();}});
 }
 function flameP(t,len,rng,half,L){
- const a=t.ang+rand(-half*.75,half*.75),dist=rng*rand(.55,1.05),life=rand(.28,.42);
- const x0=t.x+Math.cos(t.ang)*len,y0=t.y+Math.sin(t.ang)*len,ca=Math.cos(a),sa=Math.sin(a),sz=rand(4,7)+L*3;
+ const a=t.ang+rand(-half*.8,half*.8),dist=rng*rand(.50,.94),life=rand(.22,.40);
+ const x0=t.x+Math.cos(t.ang)*len,y0=t.y+Math.sin(t.ang)*len,ca=Math.cos(a),sa=Math.sin(a),sz=rand(3.5,5.5)+L*1.8;
+ const drift=rand(5,14),flicker=rand(-2,2), ember=Math.random()<.22;
  G.fx.push({t:0,life,f:(p)=>{
-  const d=dist*Math.pow(p,.8),x=x0+ca*d,y=y0+sa*d-p*10;
-  const col=L>=2?(p<.4?'225,242,255':p<.75?'120,170,255':'70,80,120'):(p<.35?'255,232,130':p<.7?'255,125,40':'90,60,50');
-  ctx.fillStyle='rgba('+col+','+Math.min(1,(1-p)*1.15).toFixed(3)+')';ctx.beginPath();ctx.arc(x,y,sz*(.4+p*1.1),0,TAU);ctx.fill();}});
+  const d=dist*p**.78,x=Math.round((x0+ca*d)/2)*2,y=Math.round((y0+sa*d-p*drift)/2)*2;
+  const w=sz*(.62+p*.65),l=sz*(1.7-p*.35),alpha=Math.min(1,(1-p)*1.6);
+  ctx.save();ctx.translate(x,y);ctx.rotate(a+flicker*.07);ctx.globalAlpha=alpha;
+  // 熱い芯と角のある火の舌。全レベルで白い丸を使わない。
+  ctx.fillStyle=p<.33?'#ff7318':p<.68?'#ed4818':'#9e2b15';
+  ctx.beginPath();ctx.moveTo(-l,-w*.34);ctx.lineTo(-l*.34,-w*.75);ctx.lineTo(l*.38,-w*.75);
+  ctx.lineTo(l*.16,-w*.24);ctx.lineTo(l*1.23,-w*.3);ctx.lineTo(l*.52,w*.27);
+  ctx.lineTo(l*.96,w*.55);ctx.lineTo(-l*.16,w*.55);ctx.lineTo(-l*.62,w*.3);ctx.closePath();ctx.fill();
+  if(p<.65){
+   ctx.fillStyle=p<.29?'#ffce3d':'#ff941b';
+   ctx.beginPath();ctx.moveTo(-l*.76,-w*.19);ctx.lineTo(l*.32,-w*.39);ctx.lineTo(l*.70,-w*.12);
+   ctx.lineTo(l*.12,w*.33);ctx.lineTo(-l*.51,w*.31);ctx.closePath();ctx.fill();
+  }
+  if(ember){ctx.fillStyle='#ffb316';ctx.fillRect(l*.55,-w*(1.3+p),Math.max(2,sz*.39),2);}
+  ctx.restore();}});
 }
 function updTower(t,dt){
  const td=TD[t.i],L=t.L;t.rec=Math.max(0,(t.rec||0)-dt*7);
